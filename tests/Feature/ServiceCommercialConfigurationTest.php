@@ -18,19 +18,19 @@ class ServiceCommercialConfigurationTest extends TestCase
     use RefreshDatabase;
 
     private const EXPECTED = [
-        'sale-deed' => [1999, 4, ['initial-review', 'draft-preparation', 'draft-check-correction', 'final-draft']],
-        'relinquishment-deed' => [1199, 4, ['initial-review', 'draft-preparation', 'draft-check-correction', 'final-draft']],
-        'partition-deed' => [1399, 5, ['initial-review', 'draft-preparation', 'draft-check-correction', 'final-draft']],
-        'rent-agreement' => [499, 3, ['initial-review', 'draft-preparation', 'draft-check-correction', 'final-draft']],
-        'power-of-attorney' => [899, 4, ['initial-review', 'draft-preparation', 'draft-check-correction', 'final-draft']],
-        'gift-deed' => [2199, 4, ['initial-review', 'draft-preparation', 'draft-check-correction', 'final-draft']],
-        'mortgage' => [999, 4, ['initial-review', 'draft-preparation', 'draft-check-correction', 'final-draft']],
-        'mortgage-release' => [999, 4, ['initial-review', 'draft-preparation', 'draft-check-correction', 'final-draft']],
-        'banakhat-agreement-to-sell' => [499, 3, ['initial-review', 'draft-preparation', 'draft-check-correction', 'final-draft']],
-        'property-title-verification' => [2499, 7, ['initial-review', 'property-record-check', 'title-verification', 'final-title-report']],
-        'legal-consulting' => [1499, 4, ['initial-review', 'information-document-review', 'guidance']],
-        'sub-registrar-office-token-booking' => [399, 3, ['initial-review', 'garvi-portal-work', 'garvi-token-booking']],
-        'other' => [1499, 5, []],
+        'sale-deed' => [4, ['initial-review', 'draft-preparation', 'draft-check-correction', 'final-draft']],
+        'relinquishment-deed' => [4, ['initial-review', 'draft-preparation', 'draft-check-correction', 'final-draft']],
+        'partition-deed' => [5, ['initial-review', 'draft-preparation', 'draft-check-correction', 'final-draft']],
+        'rent-agreement' => [3, ['initial-review', 'draft-preparation', 'draft-check-correction', 'final-draft']],
+        'power-of-attorney' => [4, ['initial-review', 'draft-preparation', 'draft-check-correction', 'final-draft']],
+        'gift-deed' => [4, ['initial-review', 'draft-preparation', 'draft-check-correction', 'final-draft']],
+        'mortgage' => [4, ['initial-review', 'draft-preparation', 'draft-check-correction', 'final-draft']],
+        'mortgage-release' => [4, ['initial-review', 'draft-preparation', 'draft-check-correction', 'final-draft']],
+        'banakhat-agreement-to-sell' => [3, ['initial-review', 'draft-preparation', 'draft-check-correction', 'final-draft']],
+        'property-title-verification' => [7, ['initial-review', 'property-record-check', 'title-verification', 'final-title-report']],
+        'legal-consulting' => [4, ['initial-review', 'information-document-review', 'guidance']],
+        'sub-registrar-office-token-booking' => [3, ['initial-review', 'garvi-portal-work', 'garvi-token-booking']],
+        'other' => [5, []],
     ];
 
     protected function setUp(): void
@@ -39,16 +39,16 @@ class ServiceCommercialConfigurationTest extends TestCase
         $this->seed([ServiceSeeder::class, WorkScopeItemSeeder::class]);
     }
 
-    public function test_owner_approved_commercial_values_and_default_scopes_are_applied_idempotently(): void
+    public function test_timelines_and_default_scopes_without_pricing_are_applied_idempotently(): void
     {
         $this->seed(ServiceCommercialConfigurationSeeder::class);
         $this->seed(ServiceCommercialConfigurationSeeder::class);
 
         $this->assertSame(13, Service::query()->count());
-        foreach (self::EXPECTED as $slug => [$fee, $days, $scopeCodes]) {
+        foreach (self::EXPECTED as $slug => [$days, $scopeCodes]) {
             $service = Service::query()->where('slug', $slug)->sole();
-            $this->assertSame((float) $fee, (float) $service->service_fee, $slug.' fee');
-            $this->assertSame(18.0, (float) $service->gst_rate, $slug.' GST');
+            $this->assertNull($service->service_fee, $slug.' fee');
+            $this->assertSame(0.0, (float) $service->gst_rate, $slug.' GST');
             $this->assertSame($days, $service->estimated_days, $slug.' days');
             $this->assertSame($days.' Working Days', $service->processing_time_label, $slug.' time label');
             $this->assertSame(100, $service->advance_percentage, $slug.' advance');
@@ -147,7 +147,7 @@ class ServiceCommercialConfigurationTest extends TestCase
         $this->assertDatabaseHas('service_required_documents', ['id' => $document->id]);
     }
 
-    public function test_new_request_snapshots_current_fee_gst_days_and_selected_defaults_only(): void
+    public function test_new_request_snapshots_days_and_defaults_without_pricing(): void
     {
         $this->seed(ServiceCommercialConfigurationSeeder::class);
         $service = Service::query()->where('slug', 'sale-deed')->sole();
@@ -158,9 +158,9 @@ class ServiceCommercialConfigurationTest extends TestCase
         ], []);
         $selected = $request->requestServices()->sole();
 
-        $this->assertSame(1999.0, (float) $selected->professional_fee);
-        $this->assertSame(1999.0, (float) $selected->original_professional_fee);
-        $this->assertSame(18.0, (float) $selected->gst_rate);
+        $this->assertSame('0.00', $selected->professional_fee);
+        $this->assertNull($selected->original_professional_fee);
+        $this->assertSame('0.00', $selected->gst_rate);
         $this->assertSame(4, $selected->estimated_days);
 
         app(RequestWorkflowService::class)->decideService(
@@ -170,7 +170,7 @@ class ServiceCommercialConfigurationTest extends TestCase
             User::factory()->create(),
         );
         $this->assertSame(
-            self::EXPECTED['sale-deed'][2],
+            self::EXPECTED['sale-deed'][1],
             $selected->workScopes()->orderBy('display_order')->pluck('name_en_snapshot')
                 ->map(fn (string $name) => $service->defaultWorkScopes()->where('name_en', $name)->value('normalized_name'))
                 ->all(),

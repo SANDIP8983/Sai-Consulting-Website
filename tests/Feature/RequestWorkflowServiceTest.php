@@ -44,12 +44,20 @@ class RequestWorkflowServiceTest extends TestCase
         $service = $this->createService();
         $scope = WorkScopeItem::query()->create(['name_en' => 'Drafting', 'name_gu' => 'Drafting', 'normalized_name' => 'drafting', 'is_active' => true]);
         $service->defaultWorkScopes()->attach($scope->id, ['is_default' => true, 'display_order' => 3]);
+        $retired = WorkScopeItem::query()->create(['name_en' => 'Stamp Duty Calculation', 'name_gu' => 'Test', 'normalized_name' => 'stamp duty calculation', 'is_active' => true]);
+        $service->defaultWorkScopes()->attach($retired->id, ['is_default' => true, 'display_order' => 4]);
         $request = app(RequestWorkflowService::class)->submit(['service_id' => $service->id, 'name' => 'Customer', 'mobile' => '9999999999'], []);
         $selected = $request->requestServices()->firstOrFail();
         $admin = User::factory()->create();
 
         app(RequestWorkflowService::class)->decideService($request, $selected, ['decision' => 'approved'], $admin);
 
+        $this->assertDatabaseHas('work_scope_items', ['id' => $retired->id]);
+        $this->assertDatabaseMissing('request_service_work_scopes', ['work_scope_item_id' => $retired->id]);
+        $this->actingAs($admin)->get(route('admin.requests.show', $request))->assertOk()->assertDontSee('Stamp Duty Calculation');
+        $this->patch(route('admin.requests.case-planning.save', $request), ['services' => [
+            $selected->id => ['decision' => 'approved', 'work_scope_ids' => [$retired->id]],
+        ]])->assertSessionHasErrors('work_scopes');
         $this->assertDatabaseHas('request_service_work_scopes', [
             'request_service_id' => $selected->id,
             'work_scope_item_id' => $scope->id,
@@ -60,7 +68,7 @@ class RequestWorkflowServiceTest extends TestCase
         ]);
     }
 
-    public function test_billing_freeze_blocks_current_workflow_without_initialized_checklist(): void
+    public function test_approval_blocks_current_workflow_without_initialized_checklist(): void
     {
         $service = $this->createService();
         $request = app(RequestWorkflowService::class)->submit(['service_id' => $service->id, 'name' => 'Customer', 'mobile' => '9999999999'], []);
@@ -69,8 +77,8 @@ class RequestWorkflowServiceTest extends TestCase
         app(RequestWorkflowService::class)->decideService($request, $selected, ['decision' => 'approved'], $admin);
 
         $this->expectException(ValidationException::class);
-        $this->expectExceptionMessage('Every accepted service requires at least one selected work-scope item.');
-        app(RequestWorkflowService::class)->finalizeRequestBilling($request, ['discount_type' => 'none', 'discount_value' => 0, 'gst_rate' => 0], $admin);
+        $this->expectExceptionMessage('Select a work item for each accepted base service.');
+        app(RequestWorkflowService::class)->approve($request, false, $admin);
     }
 
     public function test_repair_only_converts_editable_unpaid_post_cutoff_request(): void
@@ -127,7 +135,8 @@ class RequestWorkflowServiceTest extends TestCase
     public function test_approval_preserves_an_existing_file_number(): void
     {
         $request = $this->createRequest('under_review', ['file_number' => 'SC/2025/F000099']);
-        app(RequestWorkflowService::class)->transition($request, ['status' => 'approved'], User::factory()->create());
+        $request->requestServices()->create(['service_id' => $request->service_id, 'status' => 'approved', 'decided_at' => now()]);
+        app(RequestWorkflowService::class)->approve($request, true, User::factory()->create());
         $this->assertSame('SC/2025/F000099', $request->fresh()->file_number);
     }
 
@@ -149,31 +158,24 @@ class RequestWorkflowServiceTest extends TestCase
         $this->assertDatabaseCount('request_status_histories', 0);
     }
 
-    public function test_payment_records_belong_to_the_request_and_update_payment_state(): void
+    public function test_payment_confirmation_preserves_financial_history(): void
     {
         $request = $this->createRequest('payment_pending', ['payment_status' => 'pending', 'file_number' => 'SC/2026/F000001', 'request_origin' => 'offline']);
         $this->createFrozenBilling($request, 250);
 
-        app(RequestWorkflowService::class)->recordPayment($request, [
-            'amount' => 250,
-            'payment_status' => 'received',
-            'payment_method' => 'cash',
-            'received_at' => now(),
-            'notes' => 'Received.',
-        ], User::factory()->create());
+        app(RequestWorkflowService::class)->confirmPayment($request, User::factory()->create());
 
         $this->assertSame('awaiting_staff_assignment', $request->fresh()->status);
-        $this->assertDatabaseHas('request_payments', [
-            'request_id' => $request->id,
-            'amount' => 250,
-        ]);
+        $this->assertFalse($request->payments()->exists());
+        $this->assertNotNull($request->fresh()->payment_received_at);
+        $this->assertSame('250.00', $request->fresh()->billing->grand_total);
         $this->assertDatabaseHas('request_status_histories', [
             'request_id' => $request->id,
             'to_status' => 'payment_received',
         ]);
     }
 
-    public function test_payment_workflow_rolls_back_when_payment_creation_fails(): void
+    public function test_payment_confirmation_rolls_back_when_history_creation_fails(): void
     {
         $request = $this->createRequest('payment_pending', ['payment_status' => 'pending', 'file_number' => 'SC/2026/F000001', 'request_origin' => 'offline']);
         $this->createFrozenBilling($request, 250);
@@ -183,20 +185,51 @@ class RequestWorkflowServiceTest extends TestCase
         });
 
         try {
-            app(RequestWorkflowService::class)->recordPayment($request, [
-                'amount' => 250,
-                'payment_status' => 'received',
-                'payment_method' => 'cash',
-                'received_at' => now(),
-            ], User::factory()->create());
+            app(RequestWorkflowService::class)->confirmPayment($request, User::factory()->create());
             $this->fail('Expected status history creation to fail.');
         } catch (RuntimeException) {
             // Expected: the transaction must roll back every database write.
         }
 
         $this->assertSame('payment_pending', $request->fresh()->status);
+        $this->assertNull($request->fresh()->payment_received_at);
+        $this->assertNull($request->fresh()->payment_received_by);
         $this->assertDatabaseCount('request_payments', 0);
         $this->assertDatabaseCount('request_status_histories', 0);
+    }
+
+    public function test_legacy_primary_service_without_a_child_row_still_requires_an_explicit_decision(): void
+    {
+        $case = $this->createRequest('under_review', ['file_number' => 'SC/2024/F000013', 'payment_status' => 'not_required']);
+        $this->actingAs(User::factory()->create())->get(route('admin.requests.show', $case))
+            ->assertOk()->assertSee('Payment Required');
+        $this->patch(route('admin.requests.approve', $case))->assertSessionHasErrors('payment_required');
+        $this->patch(route('admin.requests.approve', $case), ['payment_required' => 0])->assertSessionHasNoErrors();
+        $case->refresh();
+        $this->assertSame('SC/2024/F000013', $case->file_number);
+        $this->assertSame('awaiting_staff_assignment', $case->status);
+        $this->assertFalse($case->payment_required);
+        $this->assertFalse($case->requestServices()->exists());
+        $this->assertNull($case->billing);
+    }
+
+    public function test_legacy_frozen_review_accepts_confirmation_without_rewriting_the_snapshot(): void
+    {
+        $case = $this->createRequest('under_review', ['payment_status' => 'pending', 'file_number' => 'SC/2024/F000014']);
+        $this->createFrozenBilling($case, 250);
+        $snapshot = $case->billing->getRawOriginal();
+        $this->assertFalse($case->canPlan());
+        $this->assertFalse($case->canProceed());
+        $this->actingAs(User::factory()->create())->patch(route('admin.requests.payment-received', $case))->assertSessionHasNoErrors();
+        $case->refresh();
+        $this->assertSame('SC/2024/F000014', $case->file_number);
+        $this->assertSame('received', $case->paymentState());
+        $this->assertSame('awaiting_staff_assignment', $case->status);
+        $this->assertNotNull($case->case_approved_at);
+        $this->assertSame($snapshot, $case->billing->getRawOriginal());
+        $this->assertFalse($case->payments()->exists());
+        $this->assertSame(['approved', 'payment_pending', 'payment_received', 'awaiting_staff_assignment'],
+            $case->statusHistory()->reorder('id')->pluck('to_status')->all());
     }
 
     private function createService(): Service

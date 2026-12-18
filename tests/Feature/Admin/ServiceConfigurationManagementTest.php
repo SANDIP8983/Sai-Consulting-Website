@@ -14,7 +14,8 @@ class ServiceConfigurationManagementTest extends TestCase
 
     public function test_admin_can_save_complete_service_configuration_with_validation(): void
     {
-        $service = $this->service();
+        $service = $this->service(['service_fee' => 987, 'gst_rate' => 5, 'government_charges' => 123]);
+        $existing = $service->governmentChargeItems()->create(['name' => 'Registration Fee', 'amount' => 123, 'is_active' => true]);
         $payload = [
             'name_en' => 'Configured Service', 'name_gu' => 'રૂપરેખાંકિત સેવા',
             'description_gu' => 'ગુજરાતી વિગત', 'description_en' => 'English details',
@@ -33,9 +34,10 @@ class ServiceConfigurationManagementTest extends TestCase
             'id' => $service->id, 'description_en' => 'English details', 'description_gu' => 'ગુજરાતી વિગત',
             'customer_instructions' => 'Bring original records.', 'important_notes' => 'Appointments recommended.',
             'disclaimer' => 'Final timing depends on authority availability.', 'processing_time_label' => '1-3 Days',
-            'service_fee' => 2500, 'estimated_days' => 3, 'available_online' => true,
-            'available_offline' => false, 'requires_payment_before_processing' => false, 'requires_dispatch' => false,
+            'service_fee' => 987, 'gst_rate' => 5, 'government_charges' => 123, 'estimated_days' => 3, 'available_online' => true,
+            'available_offline' => false, 'requires_payment_before_processing' => true, 'requires_dispatch' => false,
         ]);
+        $this->assertSame('Registration Fee', $existing->fresh()->name);
         $this->assertSame('English details', $service->fresh()->description);
         $this->assertSame('Bring original records.', $service->fresh()->notes);
 

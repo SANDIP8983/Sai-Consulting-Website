@@ -1,3 +1,3 @@
-@php($colors = ['billing_error'=>'danger','billing_pending'=>'secondary','not_required'=>'secondary','pending'=>'warning','partial'=>'warning','paid'=>'success','received'=>'success','failed'=>'danger','refunded'=>'info'])
-@php($labels = ['billing_error'=>'Billing Error','billing_pending'=>'Billing Pending','not_required'=>'Not Required','pending'=>'Payment Pending','partial'=>'Partially Paid','paid'=>'Paid','received'=>'Paid','failed'=>'Failed','refunded'=>'Refunded'])
+@php($colors = ['undecided'=>'secondary','not_required'=>'secondary','pending'=>'warning','received'=>'success'])
+@php($labels = ['undecided'=>'Under Review','not_required'=>'Not Required','pending'=>'Payment Pending','received'=>'Payment Received'])
 <span class="badge text-bg-{{ $colors[$status] ?? 'secondary' }}">{{ $labels[$status] ?? str($status)->replace('_', ' ')->title() }}</span>

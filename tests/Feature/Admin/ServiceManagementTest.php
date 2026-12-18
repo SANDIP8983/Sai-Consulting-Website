@@ -151,7 +151,7 @@ class ServiceManagementTest extends TestCase
         $this->actingAs($admin)->get(route('admin.services.index', ['availability' => 'online']))->assertOk()->assertSee('Online Only')->assertDontSee('Offline Only');
         $this->get(route('admin.services.index', ['availability' => 'offline']))->assertOk()->assertSee('Offline Only')->assertDontSee('Online Only');
         $this->post(route('admin.services.store'), ['name_en' => 'Online Only', 'name_gu' => 'નવી', 'service_fee' => -1, 'estimated_days' => -1, 'sort_order' => 0, 'is_active' => 1])
-            ->assertSessionHasErrors(['name_en', 'service_fee', 'estimated_days']);
+            ->assertSessionHasErrors(['name_en', 'estimated_days'])->assertSessionDoesntHaveErrors('service_fee');
     }
 
     public function test_required_document_updates_preserve_the_document_id(): void

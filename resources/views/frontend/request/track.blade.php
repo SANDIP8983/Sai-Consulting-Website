@@ -9,7 +9,7 @@
         'received' => ['વિનંતી મળી', 'Received'], 'under_review' => ['ચકાસણી હેઠળ', 'Under Review'],
         'need_documents' => ['વધુ દસ્તાવેજો જરૂરી', 'Need Documents'], 'approved' => ['મંજૂર', 'Approved'],
         'rejected' => ['રદ કરેલ', 'Rejected'], 'payment_pending' => ['ચુકવણી બાકી', 'Payment Pending'],
-        'payment_received' => ['ચુકવણી મળી', 'Payment Received'], 'in_progress' => ['પ્રક્રિયામાં', 'In Progress'],
+        'awaiting_staff_assignment' => ['સોંપણી બાકી','Awaiting Staff Assignment'], 'payment_received' => ['ચુકવણી મળી', 'Payment Received'], 'in_progress' => ['પ્રક્રિયામાં', 'In Progress'],
         'draft_in_progress' => ['પ્રક્રિયામાં', 'In Progress'], 'ready_for_verification' => ['પ્રક્રિયામાં', 'In Progress'],
         'customer_approved' => ['પ્રક્રિયામાં', 'In Progress'], 'ready_for_registration' => ['પ્રક્રિયામાં', 'In Progress'],
         'completed' => ['પૂર્ણ', 'Completed'], 'dispatched' => ['મોકલી આપેલ', 'Dispatched'],
@@ -18,7 +18,7 @@
     $statusLabels['awaiting_staff_assignment'] = ['સ્ટાફ ફાળવણી બાકી', 'Awaiting Staff Assignment'];
     $statusColors = ['received'=>'primary','under_review'=>'info','need_documents'=>'warning','approved'=>'success','rejected'=>'danger','payment_pending'=>'warning','payment_received'=>'success','in_progress'=>'info','draft_in_progress'=>'info','ready_for_verification'=>'info','customer_approved'=>'info','ready_for_registration'=>'info','completed'=>'success','dispatched'=>'secondary','delivered'=>'success','closed'=>'dark','archived'=>'dark'];
     $statusColors['awaiting_staff_assignment'] = 'warning';
-    $paymentLabels = ['billing_pending'=>['બિલિંગ બાકી','Billing Pending Approval'],'not_required'=>['જરૂરી નથી','Not Required'],'pending'=>['બાકી','Payment Pending'],'paid'=>['ચૂકવેલ','Paid'],'received'=>['ચૂકવેલ','Paid'],'partial'=>['આંશિક ચુકવણી','Partially Paid'],'failed'=>['નિષ્ફળ','Failed'],'refunded'=>['પરત','Refunded']];
+    $paymentLabels = ['undecided'=>['ચકાસણી હેઠળ','Under Review'],'not_required'=>['જરૂરી નથી','Not Required'],'pending'=>['બાકી','Payment Pending'],'received'=>['ચુકવણી મળી','Payment Received']];
 @endphp
 
 <section class="tracking-page-hero py-5">
@@ -84,7 +84,7 @@
 
             <div class="premium-card p-4 mt-4"><h3 class="h5 mb-3">Selected Services</h3><div class="row g-3">
                 @forelse($customerRequest->requestServices as $selectedService)
-                    <div class="col-md-6"><div class="border rounded-3 p-3 h-100"><strong>{{ $selectedService->service_name_gu_snapshot ?: $selectedService->service?->name_gu }}</strong><div class="text-muted">{{ $selectedService->service_name_en_snapshot ?: $selectedService->service?->name_en }}</div>@if($selectedService->status === 'approved')<div class="mt-2"><small class="text-muted">Professional Fee</small><div class="fw-semibold">₹{{ number_format($selectedService->billingProfessionalFee(), 2) }}</div></div>@elseif($selectedService->customer_decision_message)<p class="small mt-2 mb-0">{{ $selectedService->customer_decision_message }}</p>@endif</div></div>
+                    <div class="col-md-6"><div class="border rounded-3 p-3 h-100"><strong>{{ $selectedService->service_name_gu_snapshot ?: $selectedService->service?->name_gu }}</strong><div class="text-muted">{{ $selectedService->service_name_en_snapshot ?: $selectedService->service?->name_en }}</div>@if($selectedService->customer_decision_message)<p class="small mt-2 mb-0">{{ $selectedService->customer_decision_message }}</p>@endif</div></div>
                 @empty<div class="col-12">{{ $customerRequest->service?->name_en }}</div>@endforelse
             </div></div>
 
@@ -92,7 +92,6 @@
                 <div class="premium-card p-4 mt-4"><h3 class="h5 mb-3">Property Details</h3><div class="row g-3"><div class="col-md-6"><small class="text-muted">Village / Taluka / District</small><div class="fw-semibold">{{ collect([$customerRequest->property_village, $customerRequest->property_taluka, $customerRequest->property_district])->filter()->implode(', ') }}</div></div>@if($customerRequest->survey_numbers)<div class="col-md-3"><small class="text-muted">Survey / Block Number(s)</small><div>{{ $customerRequest->survey_numbers }}</div></div>@endif @if($customerRequest->khata_number)<div class="col-md-3"><small class="text-muted">Khata Number</small><div>{{ $customerRequest->khata_number }}</div></div>@endif</div></div>
             @endif
 
-            @unless($isRejected)@include('frontend.request.partials.finalized-payment-summary')@endunless
 
             @if($customerRequest->revenue_entry_required)@include('frontend.request.partials.revenue-entries')@endif
 
@@ -109,8 +108,7 @@
                 @if($customerRequest->finalDocuments->isNotEmpty())<div class="premium-card p-4 mb-4"><h3 class="h5">Final Documents</h3><p class="small text-muted">Only documents released by Sai Consulting are shown. Downloads require this verified tracking session.</p><div class="d-grid d-sm-flex flex-wrap gap-2">@foreach($customerRequest->finalDocuments as $document)<a class="btn btn-primary" href="{{ route('request.track.final-documents.download', [$customerRequest, $document]) }}"><i class="bi bi-file-earmark-arrow-down me-1"></i>{{ $document->original_name }}</a>@endforeach</div></div>@endif
                 <div class="premium-card p-4"><h3 class="h5">Customer-safe PDFs</h3><p class="small text-muted">Links are available only in this verified tracking session.</p><div class="d-grid d-sm-flex flex-wrap gap-2">@foreach($pdfTypes as $pdfType)<a class="btn btn-outline-primary" href="{{ route('request.track.pdf', [$customerRequest, $pdfType->value]) }}"><i class="bi bi-file-earmark-pdf me-1"></i>{{ $pdfType->title() }}</a>@endforeach</div></div>
             </div><aside class="col-lg-4">
-                @unless($isRejected)@include('frontend.request.partials.payment-details')
-                @unless($customerRequest->usesChecklistWorkflow())@include('frontend.request.partials.processing-details')@endunless @endunless
+                @if(!$isRejected && !$customerRequest->usesChecklistWorkflow())@include('frontend.request.partials.processing-details')@endif
 
                 <div class="tracking-side-card premium-card mb-4"><div class="tracking-card-title"><span class="icon-box"><i class="bi bi-files"></i></span><div><h3>બાકી જરૂરી દસ્તાવેજો</h3><p>Required Pending Documents</p></div></div>
                     @if($pendingDocuments->isNotEmpty())<ul class="tracking-document-list">@foreach($pendingDocuments as $document)<li><i class="bi bi-file-earmark-excel"></i><span><strong>{{ $document['name_gu'] ?? $document['name_en'] ?? 'Required document' }}</strong>@if(!empty($document['name_en']))<small>{{ $document['name_en'] }}</small>@endif</span></li>@endforeach</ul><div class="tracking-document-note"><i class="bi bi-info-circle"></i> Submit documents only through an approved Sai Consulting channel.</div>

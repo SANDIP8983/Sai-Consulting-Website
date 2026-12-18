@@ -32,7 +32,7 @@ class RequestService extends Model
 
     public function billingRoleLabel(): string
     {
-        return $this->isAddOn() ? 'Add-on / Additional Charge' : 'Base Service';
+        return $this->isAddOn() ? 'Additional Service' : 'Base Service';
     }
 
     public function request(): BelongsTo
@@ -67,6 +67,6 @@ class RequestService extends Model
 
     public function workScopes()
     {
-        return $this->hasMany(RequestServiceWorkScope::class)->orderBy('display_order')->orderBy('id');
+        return $this->hasMany(RequestServiceWorkScope::class)->operational()->orderBy('display_order')->orderBy('id');
     }
 }

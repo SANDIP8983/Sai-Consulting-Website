@@ -59,7 +59,7 @@ enum NotificationMilestone: string
         }
 
         return in_array($this, [
-            self::RequestReceived, self::Accepted, self::Rejected, self::PaymentReceived,
+            self::RequestReceived, self::Rejected,
             self::FinalDraftReady, self::Completed, self::Dispatched,
             self::RevenueEntryNumberReceived, self::RevenueEntryCertified, self::RevenueEntryRejected,
             self::AppointmentConfirmed, self::AppointmentRescheduled, self::AppointmentCancelled,

@@ -15,7 +15,6 @@ class ProductionBootstrapSeeder extends Seeder
             ServiceCommercialConfigurationSeeder::class,
             CentralRequiredDocumentsSeeder::class,
             SaleDeedServiceConfigurationSeeder::class,
-            GovernmentChargeTypeSeeder::class,
             ProductionSettingsSeeder::class,
             OfficeTimingsSeeder::class,
             NotificationSettingsSeeder::class,

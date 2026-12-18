@@ -59,26 +59,11 @@ class ConfigurableServiceBillingArchitectureTest extends TestCase
         $this->get(route('request.create'))->assertSee('Future Arbitrary Service');
     }
 
-    public function test_government_charge_master_is_manageable_and_request_snapshot_is_immutable(): void
+    public function test_retired_charge_master_cannot_change_historical_configuration(): void
     {
-        $admin = User::factory()->create();
-        $this->actingAs($admin)->post(route('admin.government-charge-types.store'), ['name_en' => 'Certified Copy Fee', 'name_gu' => 'પ્રમાણિત નકલ ફી', 'default_amount' => 100, 'sort_order' => 1, 'is_active' => 1])->assertSessionHasNoErrors();
-        $type = GovernmentChargeType::query()->where('name_en', 'Certified Copy Fee')->sole();
-        $service = Service::query()->create(['name_en' => 'Billing Service', 'name_gu' => 'Billing', 'slug' => 'billing-service', 'service_fee' => 1000, 'gst_rate' => 18, 'is_active' => true]);
-        $request = CustomerRequest::query()->create(['reference_no' => 'SC/2026/900002', 'service_id' => $service->id, 'name' => 'Billing', 'mobile' => '9999999999', 'status' => 'approved', 'case_planning_version' => CustomerRequest::CURRENT_CASE_PLANNING_VERSION]);
-        $row = $request->requestServices()->create(['service_id' => $service->id, 'professional_fee' => 1000, 'original_professional_fee' => 1000, 'gst_rate' => 18, 'status' => 'approved', 'decided_at' => now(), 'approved_at' => now(), 'decided_by' => $admin->id]);
-        $scope = WorkScopeItem::query()->create(['name_en' => 'Billing Work', 'name_gu' => 'Billing Work', 'normalized_name' => 'billing-work', 'is_active' => true]);
-        $row->workScopes()->create(['work_scope_item_id' => $scope->id, 'name_en_snapshot' => $scope->name_en, 'is_custom' => false, 'status' => 'pending', 'display_order' => 1]);
-
-        $this->actingAs($admin)->patch(route('admin.requests.billing.finalize', $request), ['discount_type' => 'none', 'discount_value' => 0, 'gst_rate' => 18, 'government_charges' => [['government_charge_type_id' => $type->id, 'amount' => 100, 'display_order' => 0]]])->assertSessionHasNoErrors();
-        $billing = $request->fresh()->billing;
-        $this->assertSame(100.0, (float) $billing->government_charges_total);
-        $this->assertSame(180.0, (float) $billing->gst_amount);
-        $this->assertSame(1280.0, (float) $billing->grand_total);
-        $this->assertSame('Certified Copy Fee', $billing->charges()->sole()->name);
-
-        $type->update(['name_en' => 'Renamed Master', 'default_amount' => 999]);
-        $this->assertSame('Certified Copy Fee', $billing->charges()->sole()->fresh()->name);
-        $this->assertSame('Certified Copy Fee', $billing->history()->where('action', 'frozen')->sole()->pricing_snapshot['government_charges'][0]['name']);
+        $type = GovernmentChargeType::query()->create(['name_en' => 'Certified Copy Fee', 'default_amount' => 100, 'sort_order' => 1, 'is_active' => true]);
+        $this->actingAs(User::factory()->create())->put('/admin/government-charge-types/'.$type->id, ['default_amount' => 250])->assertNotFound();
+        $this->assertSame(100.0, (float) $type->fresh()->default_amount);
+        $this->get(route('admin.services.create'))->assertOk()->assertDontSee('Government Charge')->assertDontSee('service_fee');
     }
 }

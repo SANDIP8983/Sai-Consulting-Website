@@ -93,7 +93,7 @@ class Service extends Model
 
     public function defaultWorkScopes(): BelongsToMany
     {
-        return $this->belongsToMany(WorkScopeItem::class, 'service_work_scope_defaults')->withPivot(['is_default', 'display_order'])->withTimestamps()->orderByPivot('display_order');
+        return $this->belongsToMany(WorkScopeItem::class, 'service_work_scope_defaults')->operational()->withPivot(['is_default', 'display_order'])->withTimestamps()->orderByPivot('display_order');
     }
 
     public function governmentChargeItems(): HasMany

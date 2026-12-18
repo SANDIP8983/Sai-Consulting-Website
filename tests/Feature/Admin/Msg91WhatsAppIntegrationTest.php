@@ -129,32 +129,20 @@ class Msg91WhatsAppIntegrationTest extends TestCase
             && $sent['payload']['template']['to_and_components'][0]['components']['body_2']['value'] === 'English Service');
     }
 
-    public function test_payable_acceptance_uses_authoritative_balance_and_zero_fee_skips(): void
+    public function test_legacy_amount_templates_are_unavailable_even_if_enabled_in_settings(): void
     {
-        $request = $this->request(['file_number' => 'FILE-100']);
-        $request->requestServices()->update(['status' => 'approved', 'original_professional_fee' => 1000, 'professional_fee' => 1000]);
-        $request->billing()->create(['total_original_professional_fee' => 1000, 'discount_amount' => 0, 'net_professional_fee' => 1000, 'gst_rate' => 0, 'gst_amount' => 0, 'government_charges_total' => 0, 'grand_total' => 1000, 'pricing_locked_at' => now()]);
-        $request->payments()->create(['amount' => 250, 'payment_status' => 'received', 'payment_method' => 'cash', 'received_at' => now()]);
-        $this->send($request, NotificationMilestone::Accepted, 'gu');
-        Http::assertSent(fn ($sent): bool => $sent['payload']['template']['to_and_components'][0]['components']['body_5']['value'] === '750.00');
-
         Http::fake();
-        $zero = $this->request(['file_number' => 'FILE-ZERO']);
-        $zero->requestServices()->update(['status' => 'approved', 'original_professional_fee' => 0, 'professional_fee' => 0]);
-        $zero->billing()->create(['total_original_professional_fee' => 0, 'discount_amount' => 0, 'net_professional_fee' => 0, 'gst_rate' => 0, 'gst_amount' => 0, 'government_charges_total' => 0, 'grand_total' => 0, 'pricing_locked_at' => now()]);
-        $result = $this->send($zero, NotificationMilestone::Accepted, 'gu', false);
-        $this->assertSame('template_unavailable', $result['failure_category']);
+        $request = $this->request(['file_number' => 'FILE-100']);
+        foreach ([NotificationMilestone::Accepted, NotificationMilestone::PaymentReceived] as $milestone) {
+            $this->enable($milestone);
+            $event = app(CustomerNotificationService::class)->record($request, $milestone);
+            $delivery = $event->deliveries->firstWhere('channel', 'whatsapp');
+            $this->assertFalse($milestone->supportsChannel('whatsapp'));
+            $this->assertSame('skipped', $delivery->status);
+            $this->assertSame('channel_disabled', $delivery->failure_category);
+            $this->assertNull(config("msg91-whatsapp.templates.{$milestone->value}"));
+        }
         Http::assertNothingSent();
-    }
-
-    public function test_payment_received_uses_only_confirmed_source_payment_amount(): void
-    {
-        $request = $this->request(['file_number' => 'FILE-PAID']);
-        $ignored = $request->payments()->create(['amount' => 999, 'payment_status' => 'pending', 'payment_method' => 'upi', 'received_at' => now()]);
-        $confirmed = $request->payments()->create(['amount' => 425.5, 'payment_status' => 'received', 'payment_method' => 'cash', 'received_at' => now()]);
-        $this->send($request, NotificationMilestone::PaymentReceived, 'gu', true, 'payment', $confirmed->id);
-        Http::assertSent(fn ($sent): bool => $sent['payload']['template']['to_and_components'][0]['components']['body_3']['value'] === '425.50'
-            && $sent['payload']['template']['to_and_components'][0]['components']['body_3']['value'] !== (string) $ignored->amount);
     }
 
     public function test_rejection_and_completion_and_document_ready_mappings_are_customer_safe(): void

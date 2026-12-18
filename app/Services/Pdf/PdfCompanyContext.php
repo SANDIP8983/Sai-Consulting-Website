@@ -32,7 +32,6 @@ class PdfCompanyContext
             'whatsapp' => $settings->get('contact.whatsapp_number'),
             'timezone' => $settings->get('office.timezone') ?: config('pdf.timezone'),
             'website' => $settings->get('business.website_url'),
-            'gst_number' => $settings->get('business.gstin'),
             'logo' => $logo,
             'stamp' => $this->privateImage($settings->get('branding.stamp_path')),
             'signature' => $this->privateImage($settings->get('branding.signature_path')),

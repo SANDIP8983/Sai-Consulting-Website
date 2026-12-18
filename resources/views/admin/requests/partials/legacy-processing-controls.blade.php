@@ -1,5 +1,5 @@
 @if($customerRequest->processing && $processingTransitions)
-@php($paymentBlocked = $customerRequest->processing->requires_payment_before_processing && $billingState->paymentStatus !== 'paid')
+@php($paymentBlocked = !$customerRequest->canProceed())
 <div class="card border-0 shadow-sm mt-4">
     <div class="card-header bg-white fw-semibold">Legacy Processing Controls</div>
     <div class="card-body">

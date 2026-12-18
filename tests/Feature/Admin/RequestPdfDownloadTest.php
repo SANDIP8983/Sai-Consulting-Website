@@ -97,6 +97,24 @@ class RequestPdfDownloadTest extends TestCase
         $this->get('/requests/'.$request->reference_no.'/pdf/request-acknowledgement')->assertNotFound();
     }
 
+    public function test_payment_pdf_exposes_status_without_historical_prices_or_payment_details(): void
+    {
+        $request = $this->request();
+        $bill = $request->billing()->create(['total_original_professional_fee' => 1500, 'net_professional_fee' => 1500, 'grand_total' => 1600]);
+        $bill->charges()->create(['name' => 'Stamp Duty', 'amount' => 100, 'display_order' => 1]);
+        $request->payments()->create(['amount' => 1500, 'payment_status' => 'received', 'payment_method' => 'upi',
+            'transaction_reference' => 'HISTORICAL-REFERENCE', 'received_at' => now()]);
+        $document = app(CustomerSafePdfDataFactory::class)->make(PdfDocumentType::PaymentSummary, $request);
+        $this->assertSame('Received', $document->content['payment_status']);
+        $html = view(PdfDocumentType::PaymentSummary->view(), compact('document'))->render();
+        foreach (['billing', 'payments', 'amount_paid'] as $key) {
+            $this->assertArrayNotHasKey($key, $document->content);
+        }
+        foreach (['Stamp Duty', 'Grand Total', '1,500.00', 'GST', 'HISTORICAL-REFERENCE'] as $term) {
+            $this->assertStringNotContainsString($term, $html);
+        }
+    }
+
     private function request(array $attributes = []): CustomerRequest
     {
         $suffix = fake()->unique()->numerify('######');

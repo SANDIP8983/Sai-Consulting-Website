@@ -24,7 +24,7 @@ class ProductionBootstrapSeederTest extends TestCase
     private const CURRENT_SCOPES = [
         'initial-review', 'draft-preparation', 'draft-check-correction', 'final-draft',
         'property-record-check', 'title-verification', 'final-title-report',
-        'stamp-registration-fee-assistance', 'garvi-portal-work', 'garvi-token-booking',
+        'garvi-portal-work', 'garvi-token-booking',
         'registration-preparation', 'other-work', 'information-document-review', 'guidance',
     ];
 
@@ -60,7 +60,7 @@ class ProductionBootstrapSeederTest extends TestCase
         $this->assertDatabaseCount('users', 1);
         $this->assertSame(1, User::query()->where('role', 'super_admin')->where('is_active', true)->count());
         $this->assertDatabaseCount('services', 15);
-        $this->assertSame(15, Service::query()->where('gst_rate', 18)->where('advance_percentage', 100)->count());
+        $this->assertSame(15, Service::query()->where('gst_rate', 0)->whereNull('service_fee')->count());
         $this->assertDatabaseCount('common_required_documents', 18);
         $this->assertDatabaseCount('service_required_documents', 270);
         $this->assertSame(18, CommonRequiredDocument::query()->whereNotNull('code')->distinct()->count('code'));
@@ -70,7 +70,8 @@ class ProductionBootstrapSeederTest extends TestCase
         foreach (Service::query()->get() as $service) {
             $this->assertSame(18, $service->requiredDocuments()->count(), $service->slug.' document mappings');
         }
-        $this->assertDatabaseCount('work_scope_items', 14);
+        $this->assertDatabaseCount('work_scope_items', 13);
+        $this->assertDatabaseCount('government_charge_types', 0);
         $this->assertEqualsCanonicalizing(self::CURRENT_SCOPES, WorkScopeItem::query()->pluck('normalized_name')->all());
         $this->assertDatabaseCount('service_work_scope_defaults', 54);
         $expectedNotificationCount = collect(NotificationMilestone::cases())->sum(

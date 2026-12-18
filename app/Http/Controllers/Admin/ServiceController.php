@@ -37,7 +37,7 @@ class ServiceController extends Controller
 
     public function edit(Service $service): View
     {
-        $service->load(['requiredDocuments', 'governmentChargeItems', 'defaultWorkScopes', 'availableAddOns']);
+        $service->load(['requiredDocuments', 'defaultWorkScopes', 'availableAddOns']);
 
         return view('admin.services.edit', ['service' => $service, ...$this->formData($service)]);
     }
@@ -61,7 +61,7 @@ class ServiceController extends Controller
     private function formData(?Service $service = null): array
     {
         return [
-            'workScopeItems' => WorkScopeItem::query()->where('is_active', true)->orderBy('display_order')->get(),
+            'workScopeItems' => WorkScopeItem::query()->operational()->where('is_active', true)->orderBy('display_order')->get(),
             'addOnServices' => Service::query()->where('is_active', true)->when($service, fn ($query) => $query->whereKeyNot($service->id))->orderBy('name_en')->get(),
         ];
     }

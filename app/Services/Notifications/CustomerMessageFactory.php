@@ -4,15 +4,12 @@ namespace App\Services\Notifications;
 
 use App\Enums\NotificationMilestone;
 use App\Models\CustomerRequest;
-use App\Services\RequestBillingStateResolver;
 
 class CustomerMessageFactory
 {
-    public function __construct(private readonly RequestBillingStateResolver $billingStateResolver) {}
-
     public function make(CustomerRequest $request, NotificationMilestone $milestone, array $safeContext = []): array
     {
-        $request->loadMissing(['requestServices', 'billing', 'dispatches']);
+        $request->loadMissing(['requestServices', 'dispatches']);
         $reference = $request->reference_no;
         $status = match ($milestone) {
             NotificationMilestone::RequestReceived => 'તમારી વિનંતી મળી ગઈ છે. / Request received.',
@@ -36,9 +33,7 @@ class CustomerMessageFactory
         };
         $tracking = route('request.track');
         $details = [];
-        $billingState = null;
         if ($milestone === NotificationMilestone::Accepted) {
-            $billingState = $this->billingStateResolver->resolve($request);
             $approved = $request->requestServices->where('status', 'approved')->pluck('service_name_en_snapshot')->filter()->implode(', ');
             $rejected = $request->requestServices->where('status', 'rejected')->pluck('service_name_en_snapshot')->filter()->implode(', ');
             if ($approved) {
@@ -53,9 +48,6 @@ class CustomerMessageFactory
             if ($customerMessages) {
                 $details[] = $customerMessages;
             }
-        }
-        if (in_array($milestone, [NotificationMilestone::PaymentPending, NotificationMilestone::PaymentReceived], true) && $request->billing) {
-            $details[] = 'Amount: ₹'.number_format((float) $request->billing->grand_total, 2);
         }
         if ($milestone === NotificationMilestone::Dispatched) {
             $dispatch = $request->dispatches->first();
@@ -88,7 +80,7 @@ class CustomerMessageFactory
         $body = implode("\n", array_filter(["નમસ્તે {$request->name},", $status, ...$details, "Reference: {$reference}", "Tracking: {$tracking}"]));
 
         $subjectLabel = match ($milestone) {
-            NotificationMilestone::Accepted => $billingState?->paymentRequired ? 'Accepted — Payment Pending' : $milestone->label(),
+            NotificationMilestone::Accepted => $request->paymentState() === 'pending' ? 'Accepted — Payment Pending' : $milestone->label(),
             NotificationMilestone::RevenueEntrySubmitted => 'ફેરફાર નોંધ માટે અરજી દાખલ થઈ',
             NotificationMilestone::RevenueEntryNumberReceived => 'ફેરફાર નોંધ નંબર મળ્યો',
             NotificationMilestone::RevenueEntryCertified => 'ફેરફાર નોંધ પ્રમાણિત થઈ',
@@ -102,8 +94,7 @@ class CustomerMessageFactory
             'template_key' => 'customer_'.$milestone->value,
             'parameters' => [$request->name, $reference, $tracking],
             'tracking_url' => $tracking,
-            'accepted_payment_required' => $milestone === NotificationMilestone::Accepted ? $billingState?->paymentRequired : null,
-            'outstanding_amount' => $milestone === NotificationMilestone::Accepted ? $billingState?->balanceDue : null,
+            'accepted_payment_required' => $milestone === NotificationMilestone::Accepted ? $request->paymentState() === 'pending' : null,
         ];
     }
 }

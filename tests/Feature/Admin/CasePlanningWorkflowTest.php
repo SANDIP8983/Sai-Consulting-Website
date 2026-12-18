@@ -64,18 +64,18 @@ class CasePlanningWorkflowTest extends TestCase
         $this->assertDatabaseHas('request_services', ['request_id' => $request->id, 'service_id' => $added->id, 'status' => 'under_review']);
     }
 
-    public function test_only_accepted_services_affect_bill_and_file_number_is_generated_once(): void
+    public function test_mixed_decisions_generate_one_file_number(): void
     {
         $admin = User::factory()->create();
         [$request,$accepted,$rejected,$review] = $this->case(3);
         $scope = WorkScopeItem::where('name_en', 'Drafting')->sole();
         $this->actingAs($admin)->patch(route('admin.requests.case-planning.save', $request), ['services' => [$accepted->id => ['decision' => 'approved', 'work_scope_ids' => [$scope->id]], $rejected->id => ['decision' => 'rejected', 'decision_notes' => 'Excluded'], $review->id => ['decision' => 'rejected', 'decision_notes' => 'Not included']]])->assertSessionHasNoErrors();
-        $this->actingAs($admin)->patch(route('admin.requests.billing.finalize', $request), $this->billingPayload())->assertSessionHasNoErrors();
+        $this->actingAs($admin)->patch(route('admin.requests.approve', $request), ['payment_required' => true])->assertSessionHasNoErrors();
         $request->refresh();
         $file = $request->file_number;
-        $this->assertSame('1000.00', $request->billing->total_original_professional_fee);
-        $this->assertNotNull($request->billing->pricing_locked_at);
-        $this->actingAs($admin)->patch(route('admin.requests.billing.finalize', $request), $this->billingPayload())->assertSessionHasErrors('pricing');
+        $this->assertNull($request->billing);
+        $this->assertNotNull($file);
+        $this->patch(route('admin.requests.approve', $request), ['payment_required' => false])->assertSessionHasErrors('payment_required');
         $this->assertSame($file, $request->fresh()->file_number);
     }
 
@@ -114,7 +114,7 @@ class CasePlanningWorkflowTest extends TestCase
         $this->assertDatabaseHas('request_status_histories', ['request_id' => $request->id, 'to_status' => 'rejected']);
     }
 
-    public function test_approved_and_rejected_services_keep_parent_payable_for_only_approved_service(): void
+    public function test_mixed_decisions_allow_explicit_payment_requirement(): void
     {
         $admin = User::factory()->create();
         [$request, $approved, $rejected] = $this->case(2);
@@ -125,9 +125,9 @@ class CasePlanningWorkflowTest extends TestCase
         ]])->assertSessionHasNoErrors();
 
         $this->assertNotSame('rejected', $request->fresh()->status);
-        $this->actingAs($admin)->patch(route('admin.requests.billing.finalize', $request), $this->billingPayload())->assertSessionHasNoErrors();
-        $this->assertSame(1000.0, (float) $request->fresh()->billing->total_original_professional_fee);
-        $this->assertSame(1180.0, (float) $request->fresh()->billing->grand_total);
+        $this->actingAs($admin)->patch(route('admin.requests.approve', $request), ['payment_required' => true])->assertSessionHasNoErrors();
+        $this->assertNull($request->fresh()->billing);
+        $this->assertSame('payment_pending', $request->fresh()->status);
         $this->assertSame('rejected', $rejected->fresh()->status);
         $this->assertSame(0, $rejected->workScopes()->count());
     }
@@ -147,7 +147,7 @@ class CasePlanningWorkflowTest extends TestCase
             ->assertSee('રદ કરેલ / Rejected')->assertSee('Not Required')->assertDontSee('Save Payment Record')->assertDontSee('Assign Staff / Reassign Staff');
         $this->actingAs($admin)->put(route('admin.requests.assignment.update', $request), ['assigned_user_id' => $staff->id])->assertSessionHasErrors('assigned_user_id');
         $this->actingAs($admin)->patch(route('admin.requests.processing.work-items.update', [$request, $scope]), ['status' => 'in_progress'])->assertSessionHasErrors('case');
-        $this->actingAs($admin)->patch(route('admin.requests.billing.finalize', $request), $this->billingPayload())->assertSessionHasErrors('pricing');
+        $this->actingAs($admin)->patch(route('admin.requests.approve', $request), ['payment_required' => true])->assertSessionHasErrors();
 
         $this->post(route('request.track.lookup'), ['reference_no' => $request->reference_no, 'mobile' => $request->mobile])->assertOk()
             ->assertSee('રદ કરેલ')->assertSee('Rejected')->assertDontSee('Payment Pending')->assertDontSee('Billing Pending')->assertSee('Request cannot be accepted.');
@@ -163,9 +163,8 @@ class CasePlanningWorkflowTest extends TestCase
         $scope = WorkScopeItem::where('name_en', 'Drafting')->sole();
         $payload = ['services' => [$service->id => ['decision' => 'approved', 'decision_notes' => 'Private rejection or negotiation note', 'customer_decision_message' => 'Service accepted', 'work_scope_ids' => [$scope->id], 'internal_note' => 'Private scope note']]];
         $this->actingAs($admin)->patch(route('admin.requests.case-planning.save', $request), $payload)->assertSessionHasNoErrors();
-        $this->actingAs($admin)->patch(route('admin.requests.billing.finalize', $request), $this->billingPayload())->assertSessionHasNoErrors();
-        $request->billing()->update(['pricing_locked_at' => now()]);
-        $request->update(['payment_status' => 'received']);
+        $this->actingAs($admin)->patch(route('admin.requests.approve', $request), ['payment_required' => true])->assertSessionHasNoErrors();
+        $this->actingAs($admin)->patch(route('admin.requests.payment-received', $request))->assertSessionHasNoErrors();
         $this->actingAs($admin)->patch(route('admin.requests.case-planning.save', $request), $payload)->assertSessionHasErrors('case');
         $this->post(route('request.track.lookup'), ['reference_no' => $request->reference_no, 'mobile' => $request->mobile])->assertOk()->assertDontSee('Drafting')->assertDontSee('Private scope note')->assertDontSee('Private rejection or negotiation note')->assertDontSee($admin->name);
     }
@@ -182,10 +181,9 @@ class CasePlanningWorkflowTest extends TestCase
                 'work_scope_ids' => [$drafting->id, $review->id],
             ]],
         ])->assertSessionHasNoErrors();
-        $request->update(['file_number' => 'SC/2026/F000001', 'case_approved_at' => now(), 'case_approved_by' => $admin->id]);
+        $this->actingAs($admin)->patch(route('admin.requests.approve', $request), ['payment_required' => false])->assertSessionHasNoErrors();
         $assignee = User::factory()->create(['role' => 'staff']);
         $request->update(['assigned_user_id' => $assignee->id, 'assigned_by' => $admin->id, 'assigned_at' => now()]);
-        $service->service->update(['requires_payment_before_processing' => false]);
 
         $this->actingAs($admin)->patch(route('admin.requests.processing.complete', $request), ['completion_date' => now()->toDateString()])
             ->assertSessionHasErrors('work_scopes');
@@ -204,7 +202,7 @@ class CasePlanningWorkflowTest extends TestCase
         $this->assertSame('completed', $request->fresh()->status);
         $this->actingAs($admin)->get(route('admin.requests.show', $request))
             ->assertOk()
-            ->assertSee('Case Planning and normal processing are locked')
+            ->assertSee('Service decisions are closed')
             ->assertDontSee('Save Case Planning');
     }
 
@@ -237,10 +235,5 @@ class CasePlanningWorkflowTest extends TestCase
             'property_district' => 'Patan',
             'declaration' => '1',
         ];
-    }
-
-    private function billingPayload(): array
-    {
-        return ['discount_type' => 'none', 'discount_value' => 0, 'gst_rate' => 18, 'government_charges' => []];
     }
 }

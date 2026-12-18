@@ -15,7 +15,7 @@ use Illuminate\Validation\ValidationException;
 
 class DispatchManagementService
 {
-    public function __construct(private readonly RequestBillingStateResolver $billingStateResolver, private readonly CustomerNotificationService $notifications) {}
+    public function __construct(private readonly CustomerNotificationService $notifications) {}
 
     public const METHODS = ['whatsapp', 'email', 'office_collection', 'hand_delivery', 'courier', 'speed_post', 'rpad', 'other'];
 
@@ -41,7 +41,6 @@ class DispatchManagementService
     {
         $reasons = [];
         $requiresDispatch = $request->processing?->requires_dispatch ?? $request->service?->requires_dispatch ?? true;
-        $requiresPayment = $request->processing?->requires_payment_before_processing ?? $request->service?->requires_payment_before_processing ?? true;
         if (! $requiresDispatch) {
             $reasons[] = 'Dispatch is not required for this service.';
         }
@@ -51,8 +50,7 @@ class DispatchManagementService
         if (! $request->file_number) {
             $reasons[] = 'A file number is required before dispatch.';
         }
-        $billingState = $this->billingStateResolver->resolve($request);
-        $paymentPending = $requiresPayment && ! in_array($billingState->paymentStatus, ['paid', 'not_required'], true);
+        $paymentPending = $request->paymentState() === 'pending';
         if ($paymentPending) {
             $reasons[] = 'Payment Pending: payment must be confirmed before dispatch.';
         }

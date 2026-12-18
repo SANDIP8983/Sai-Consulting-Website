@@ -121,7 +121,7 @@ class PublicHomepageTest extends TestCase
             ->assertSee(route('request.track'), false);
     }
 
-    public function test_homepage_uses_six_featured_slugs_and_hides_service_fees_only_there(): void
+    public function test_homepage_uses_six_featured_slugs_and_hides_service_fees_in_the_catalog_too(): void
     {
         $featured = [
             ['Sale Deed', 'વેચાણ દસ્તાવેજ', 'sale-deed'],
@@ -167,7 +167,7 @@ class PublicHomepageTest extends TestCase
         $this->get(route('services.index'))
             ->assertOk()
             ->assertSee('Other Active Service')
-            ->assertSee('9,999.00');
+            ->assertDontSee('9,999.00');
     }
 
     private function setting(string $key, string $value): void

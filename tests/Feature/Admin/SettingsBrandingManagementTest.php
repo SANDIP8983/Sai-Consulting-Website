@@ -107,7 +107,7 @@ class SettingsBrandingManagementTest extends TestCase
         $company = app(PdfCompanyContext::class)->get();
         $this->assertSame('Sai Consulting', $company['name']);
         $this->assertSame('Configured Tagline', $company['tagline']);
-        $this->assertSame('24ABCDE1234F1Z5', $company['gst_number']);
+        $this->assertArrayNotHasKey('gst_number', $company);
         $this->assertStringStartsWith('data:image/', $company['logo']);
         $this->assertStringStartsWith('data:image/', $company['stamp']);
         $this->assertStringStartsWith('data:image/', $company['signature']);

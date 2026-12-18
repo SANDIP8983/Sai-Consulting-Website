@@ -10,6 +10,11 @@ class RequestServiceWorkScope extends Model
 {
     public const STATUSES = ['pending', 'in_progress', 'completed', 'not_required', 'cancelled'];
 
+    public function scopeOperational(\Illuminate\Database\Eloquent\Builder $query): void
+    {
+        $query->whereNotIn('name_en_snapshot', WorkScopeItem::CHARGE_TASKS);
+    }
+
     protected $fillable = ['request_service_id', 'work_scope_item_id', 'name_en_snapshot', 'name_gu_snapshot', 'is_custom', 'status', 'internal_note', 'customer_remark', 'resolution_reason', 'display_order', 'selected_by', 'started_at', 'completed_at', 'updated_by'];
 
     protected function casts(): array

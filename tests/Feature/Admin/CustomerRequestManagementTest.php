@@ -109,8 +109,10 @@ class CustomerRequestManagementTest extends TestCase
         $first = $this->customerRequest(['status' => 'under_review']);
         $second = $this->customerRequest(['reference_no' => 'SC/2026/000002', 'status' => 'under_review']);
 
-        $this->actingAs($admin)->patch(route('admin.requests.transition', $first), ['status' => 'approved'])->assertSessionHasNoErrors();
-        $this->actingAs($admin)->patch(route('admin.requests.transition', $second), ['status' => 'approved'])->assertSessionHasNoErrors();
+        foreach ([$first, $second] as $request) {
+            $request->requestServices()->create(['service_id' => $request->service_id, 'status' => 'approved', 'decided_at' => now()]);
+            $this->actingAs($admin)->patch(route('admin.requests.approve', $request), ['payment_required' => false])->assertSessionHasNoErrors();
+        }
         $this->assertMatchesRegularExpression('/^SC\/\d{4}\/F000001$/', $first->fresh()->file_number);
         $this->assertMatchesRegularExpression('/^SC\/\d{4}\/F000002$/', $second->fresh()->file_number);
         $original = $first->fresh()->file_number;
@@ -146,13 +148,15 @@ class CustomerRequestManagementTest extends TestCase
         $request->billing()->create(['total_original_professional_fee' => 500, 'discount_type' => 'none', 'discount_value' => 0, 'discount_amount' => 0, 'net_professional_fee' => 500, 'gst_rate' => 0, 'gst_amount' => 0, 'government_charges_total' => 0, 'grand_total' => 500, 'pricing_locked_at' => now()]);
 
         $this->actingAs($admin)->patch(route('admin.requests.estimate', $request), ['estimated_completion_date' => '2026-08-15'])->assertSessionHasNoErrors();
-        $this->actingAs($admin)->post(route('admin.requests.payments.store', $request), ['amount' => 500, 'payment_status' => 'received', 'payment_method' => 'upi', 'received_at' => '2026-08-01 11:00:00'])->assertSessionHasNoErrors();
+        $this->actingAs($admin)->patch(route('admin.requests.payment-received', $request))->assertSessionHasNoErrors();
 
         $request->refresh();
         $this->assertSame('2026-08-15', $request->estimated_completion_date->toDateString());
         $this->assertSame('awaiting_staff_assignment', $request->status);
         $this->assertSame('received', $request->payment_status);
-        $this->assertDatabaseHas('request_payments', ['request_id' => $request->id, 'amount' => 500]);
+        $this->assertFalse($request->payments()->exists());
+        $this->assertSame('500.00', $request->amount_due);
+        $this->assertSame($admin->id, $request->payment_received_by);
         $this->assertDatabaseHas('request_status_histories', ['request_id' => $request->id, 'to_status' => 'payment_received']);
     }
 

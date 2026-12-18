@@ -10,21 +10,21 @@ use RuntimeException;
 
 class ServiceCommercialConfigurationSeeder extends Seeder
 {
-    /** @var array<string, array{fee: int, days: int, scopes: array<int, string>}> */
+    /** @var array<string, array{days: int, scopes: array<int, string>}> */
     private const SERVICES = [
-        'sale-deed' => ['fee' => 1999, 'days' => 4, 'scopes' => ['initial-review', 'draft-preparation', 'draft-check-correction', 'final-draft']],
-        'relinquishment-deed' => ['fee' => 1199, 'days' => 4, 'scopes' => ['initial-review', 'draft-preparation', 'draft-check-correction', 'final-draft']],
-        'partition-deed' => ['fee' => 1399, 'days' => 5, 'scopes' => ['initial-review', 'draft-preparation', 'draft-check-correction', 'final-draft']],
-        'rent-agreement' => ['fee' => 499, 'days' => 3, 'scopes' => ['initial-review', 'draft-preparation', 'draft-check-correction', 'final-draft']],
-        'power-of-attorney' => ['fee' => 899, 'days' => 4, 'scopes' => ['initial-review', 'draft-preparation', 'draft-check-correction', 'final-draft']],
-        'gift-deed' => ['fee' => 2199, 'days' => 4, 'scopes' => ['initial-review', 'draft-preparation', 'draft-check-correction', 'final-draft']],
-        'mortgage' => ['fee' => 999, 'days' => 4, 'scopes' => ['initial-review', 'draft-preparation', 'draft-check-correction', 'final-draft']],
-        'mortgage-release' => ['fee' => 999, 'days' => 4, 'scopes' => ['initial-review', 'draft-preparation', 'draft-check-correction', 'final-draft']],
-        'banakhat-agreement-to-sell' => ['fee' => 499, 'days' => 3, 'scopes' => ['initial-review', 'draft-preparation', 'draft-check-correction', 'final-draft']],
-        'property-title-verification' => ['fee' => 2499, 'days' => 7, 'scopes' => ['initial-review', 'property-record-check', 'title-verification', 'final-title-report']],
-        'legal-consulting' => ['fee' => 1499, 'days' => 4, 'scopes' => ['initial-review', 'information-document-review', 'guidance']],
-        'sub-registrar-office-token-booking' => ['fee' => 399, 'days' => 3, 'scopes' => ['initial-review', 'garvi-portal-work', 'garvi-token-booking']],
-        'other' => ['fee' => 1499, 'days' => 5, 'scopes' => []],
+        'sale-deed' => ['days' => 4, 'scopes' => ['initial-review', 'draft-preparation', 'draft-check-correction', 'final-draft']],
+        'relinquishment-deed' => ['days' => 4, 'scopes' => ['initial-review', 'draft-preparation', 'draft-check-correction', 'final-draft']],
+        'partition-deed' => ['days' => 5, 'scopes' => ['initial-review', 'draft-preparation', 'draft-check-correction', 'final-draft']],
+        'rent-agreement' => ['days' => 3, 'scopes' => ['initial-review', 'draft-preparation', 'draft-check-correction', 'final-draft']],
+        'power-of-attorney' => ['days' => 4, 'scopes' => ['initial-review', 'draft-preparation', 'draft-check-correction', 'final-draft']],
+        'gift-deed' => ['days' => 4, 'scopes' => ['initial-review', 'draft-preparation', 'draft-check-correction', 'final-draft']],
+        'mortgage' => ['days' => 4, 'scopes' => ['initial-review', 'draft-preparation', 'draft-check-correction', 'final-draft']],
+        'mortgage-release' => ['days' => 4, 'scopes' => ['initial-review', 'draft-preparation', 'draft-check-correction', 'final-draft']],
+        'banakhat-agreement-to-sell' => ['days' => 3, 'scopes' => ['initial-review', 'draft-preparation', 'draft-check-correction', 'final-draft']],
+        'property-title-verification' => ['days' => 7, 'scopes' => ['initial-review', 'property-record-check', 'title-verification', 'final-title-report']],
+        'legal-consulting' => ['days' => 4, 'scopes' => ['initial-review', 'information-document-review', 'guidance']],
+        'sub-registrar-office-token-booking' => ['days' => 3, 'scopes' => ['initial-review', 'garvi-portal-work', 'garvi-token-booking']],
+        'other' => ['days' => 5, 'scopes' => []],
     ];
 
     /** @return array<int, string> */
@@ -42,7 +42,6 @@ class ServiceCommercialConfigurationSeeder extends Seeder
         'property-record-check' => ['name_en' => 'Property / Revenue Record Check', 'name_gu' => 'મિલકત / Revenue Recordની ચકાસણી', 'aliases' => ['revenue entry follow-up']],
         'title-verification' => ['name_en' => 'Title Verification', 'name_gu' => 'Title Verification / ટાઇટલ ચકાસણી', 'aliases' => ['title verification']],
         'final-title-report' => ['name_en' => 'Final Title Report / Opinion', 'name_gu' => 'Final Title Report / Opinion તૈયાર કરવો', 'aliases' => []],
-        'stamp-registration-fee-assistance' => ['name_en' => 'Stamp Duty / Registration Fee Calculation Assistance', 'name_gu' => 'Stamp Duty / Registration Fee Calculation Assistance', 'aliases' => ['stamp duty calculation']],
         'garvi-portal-work' => ['name_en' => 'GARVI Portal Work', 'name_gu' => 'GARVI Portal સંબંધિત કામગીરી', 'aliases' => ['sub-registrar office work']],
         'garvi-token-booking' => ['name_en' => 'GARVI Token Booking', 'name_gu' => 'GARVI Token Booking', 'aliases' => ['garvi portal token booking']],
         'registration-preparation' => ['name_en' => 'Registration Document / Details Preparation', 'name_gu' => 'Registration માટે દસ્તાવેજ/વિગતો તૈયાર કરવી', 'aliases' => ['registration assistance']],
@@ -66,12 +65,8 @@ class ServiceCommercialConfigurationSeeder extends Seeder
                 /** @var Service $service */
                 $service = $services->get($slug);
                 $service->update([
-                    'service_fee' => $configuration['fee'],
-                    'gst_rate' => 18,
                     'estimated_days' => $configuration['days'],
                     'processing_time_label' => $configuration['days'].' Working Days',
-                    'advance_percentage' => 100,
-                    'government_charges' => 0,
                 ]);
 
                 $defaults = collect($configuration['scopes'])->mapWithKeys(

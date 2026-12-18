@@ -10,10 +10,8 @@
     @if(($messageData['accepted_payment_required'] ?? null) === true)
         <div style="margin:24px 0;padding:18px;border:1px solid #f59e0b;border-radius:8px;background:#fffbeb">
             <h2 style="margin:0 0 8px;font-size:18px;color:#92400e">ચૂકવણી બાકી છે / Payment Pending</h2>
-            <p style="margin:0 0 8px">તમારી અરજીની આગળની પ્રક્રિયા માટે કૃપા કરીને બાકી રકમની ચૂકવણી કરો.</p>
+            <p style="margin:0 0 8px">ચૂકવણીની પુષ્ટિ થયા પછી તમારી અરજીની પ્રક્રિયા આગળ વધશે.</p>
             <p style="margin:0 0 8px">Payment is required before normal processing proceeds.</p>
-            <p style="margin:0;font-size:18px"><strong>ચૂકવવાની બાકી રકમ: ₹{{ number_format((float) $messageData['outstanding_amount'], 2) }}</strong></p>
-            <p style="margin:8px 0 0">ચૂકવણી કરવા તથા વિગતો જોવા માટે નીચેની Tracking Link નો ઉપયોગ કરો.</p>
         </div>
     @elseif(($messageData['accepted_payment_required'] ?? null) === false)
         <div style="margin:24px 0;padding:18px;border:1px solid #22c55e;border-radius:8px;background:#f0fdf4">

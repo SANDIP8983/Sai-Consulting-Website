@@ -46,7 +46,7 @@ final class RequestChecklistInitializer
         }
 
         if (! $requestService->isAddOn() && $defaults->isNotEmpty()) {
-            RequestServiceWorkScope::query()
+            RequestServiceWorkScope::query()->operational()
                 ->whereHas('requestService', fn ($query) => $query->where('request_id', $requestService->request_id)->where('is_admin_added', true)->where('status', 'approved'))
                 ->whereIn('work_scope_item_id', $defaults->pluck('id'))
                 ->delete();
@@ -67,8 +67,9 @@ final class RequestChecklistInitializer
             }
             if (in_array($locked->status, ['completed', 'dispatched', 'delivered', 'closed', 'archived'], true)
                 || $locked->billing?->isLocked()
-                || $locked->payments()->where('payment_status', 'received')->exists()
-                || (float) $locked->amount_paid > 0) {
+                || $locked->payment_required !== null
+                || $locked->paymentState() === 'received'
+                || $locked->payments()->where('payment_status', 'received')->exists()) {
                 throw ValidationException::withMessages(['request' => 'Only editable, unpaid requests can be repaired.']);
             }
 

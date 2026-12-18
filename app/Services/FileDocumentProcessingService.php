@@ -16,7 +16,6 @@ class FileDocumentProcessingService
 {
     public function __construct(
         private readonly RequestWorkflowService $workflow,
-        private readonly RequestBillingStateResolver $billingStateResolver,
         private readonly RequestAssignmentService $assignments,
         private readonly CustomerNotificationService $notifications,
     ) {}
@@ -89,7 +88,7 @@ class FileDocumentProcessingService
                 'requires_registration' => $locked->service->requires_registration,
                 'requires_certified_copy' => $locked->service->requires_certified_copy,
                 'requires_dispatch' => $locked->service->requires_dispatch,
-                'requires_payment_before_processing' => $locked->service->requires_payment_before_processing,
+                'requires_payment_before_processing' => $locked->payment_required ?? false,
             ]);
             $locked->processingHistory()->create(['from_stage' => null, 'to_stage' => 'file_opened', 'remarks' => $attributes['customer_remark'] ?? null, 'is_visible_to_customer' => filled($attributes['customer_remark'] ?? null), 'changed_by' => $user->id]);
 
@@ -215,9 +214,7 @@ class FileDocumentProcessingService
 
     private function enforceStageRules(CustomerRequest $request, RequestProcessingDetail $processing, string $to, array $attributes): void
     {
-        $processingStages = ['drafting_started', 'draft_ready', 'customer_verification_pending', 'correction_required', 'final_draft_ready', 'token_booking_pending', 'token_booked', 'registration_pending', 'registered', 'certified_copy_pending', 'certified_copy_received', 'ready_for_dispatch', 'completed'];
-        $billingState = $this->billingStateResolver->resolve($request);
-        if ($processing->requires_payment_before_processing && in_array($to, $processingStages, true) && ! in_array($billingState->paymentStatus, ['paid', 'not_required'], true)) {
+        if (! $request->canProceed()) {
             throw ValidationException::withMessages(['processing_stage' => 'Payment must be received before processing this service.']);
         }
         if ($to === 'final_draft_ready' && blank($attributes['customer_verification_at'] ?? $processing->customer_verification_at)) {
@@ -248,7 +245,7 @@ class FileDocumentProcessingService
 
     private function eligibleRequestStatuses(): array
     {
-        return ['approved', 'payment_pending', 'payment_received', 'draft_in_progress', 'ready_for_verification', 'customer_approved', 'ready_for_registration'];
+        return ['approved', 'awaiting_staff_assignment', 'payment_received', 'draft_in_progress', 'ready_for_verification', 'customer_approved', 'ready_for_registration'];
     }
 
     private function assertLegacyWorkflow(CustomerRequest $request): void

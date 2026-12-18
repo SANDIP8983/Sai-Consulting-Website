@@ -24,18 +24,17 @@ class PublicServicesTest extends TestCase
             ->assertDontSee($inactive->name_en);
     }
 
-    public function test_index_presents_configured_fee_as_starting_fee_with_scope_note(): void
+    public function test_index_and_application_hide_configured_fees(): void
     {
         $service = $this->service(['service_fee' => 1999]);
 
         $this->get(route('services.index'))
             ->assertOk()
-            ->assertSee('Professional Fee: ₹1,999.00 થી શરૂ — શરતો લાગુ')
-            ->assertSee('દર્શાવેલ ફી મૂળભૂત ફી છે. મિલકત, સર્વે નંબર તથા કામના વ્યાપ મુજબ ફીમાં ફેરફાર થઈ શકે છે.');
+            ->assertDontSee('Professional Fee')->assertDontSee('1,999.00')->assertDontSee('દર્શાવેલ ફી');
         $this->get(route('request.create'))
             ->assertOk()
-            ->assertSee('₹1,999.00 થી શરૂ — શરતો લાગુ')
-            ->assertSee('દર્શાવેલ ફી મૂળભૂત ફી છે. મિલકત, સર્વે નંબર તથા કામના વ્યાપ મુજબ ફીમાં ફેરફાર થઈ શકે છે.');
+            ->assertDontSee('₹')->assertDontSee('1,999.00')->assertDontSee('grand-total')
+            ->assertDontSee('Government Charges')->assertDontSee('service.fee');
 
         $service->update(['service_fee' => null]);
         $this->get(route('services.index'))

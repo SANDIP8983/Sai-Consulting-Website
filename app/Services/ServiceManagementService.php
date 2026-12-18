@@ -4,10 +4,12 @@ namespace App\Services;
 
 use App\Models\CommonRequiredDocument;
 use App\Models\Service;
+use App\Models\WorkScopeItem;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 class ServiceManagementService
 {
@@ -40,7 +42,6 @@ class ServiceManagementService
             ]);
 
             $this->syncRequiredDocuments($service, $attributes['documents'] ?? []);
-            $this->syncGovernmentCharges($service, $attributes['government_charge_items'] ?? []);
             $this->syncWorkScopeDefaults($service, $attributes['work_scope_item_ids'] ?? []);
             $this->syncAvailableAddOns($service, $attributes['add_on_service_ids'] ?? []);
 
@@ -56,7 +57,6 @@ class ServiceManagementService
         DB::transaction(function () use ($service, $attributes): void {
             $service->update($this->serviceAttributes($attributes));
             $this->syncRequiredDocuments($service, $attributes['documents'] ?? []);
-            $this->syncGovernmentCharges($service, $attributes['government_charge_items'] ?? []);
             $this->syncWorkScopeDefaults($service, $attributes['work_scope_item_ids'] ?? []);
             $this->syncAvailableAddOns($service, $attributes['add_on_service_ids'] ?? []);
         });
@@ -92,9 +92,6 @@ class ServiceManagementService
                 'important_notes',
                 'disclaimer',
                 'processing_time_label',
-                'service_fee',
-                'gst_rate',
-                'government_charges',
                 'estimated_days',
                 'sort_order',
                 'is_active',
@@ -108,7 +105,6 @@ class ServiceManagementService
             'available_offline' => (bool) ($attributes['available_offline'] ?? false),
             'requires_property_documents' => (bool) ($attributes['requires_property_documents'] ?? false),
             'requires_dispatch' => (bool) ($attributes['requires_dispatch'] ?? false),
-            'requires_payment_before_processing' => (bool) ($attributes['requires_payment_before_processing'] ?? false),
             'uses_drafting_workflow' => (bool) ($attributes['uses_drafting_workflow'] ?? false),
             'requires_token_booking' => (bool) ($attributes['requires_token_booking'] ?? false),
             'requires_registration' => (bool) ($attributes['requires_registration'] ?? false),
@@ -155,31 +151,11 @@ class ServiceManagementService
         });
     }
 
-    private function syncGovernmentCharges(Service $service, array $items): void
-    {
-        if ($items === []) {
-            return;
-        }
-        $retained = [];
-        foreach ($items as $item) {
-            $attributes = [
-                ...Arr::only($item, ['name', 'amount', 'description', 'sort_order']),
-                'is_active' => (bool) ($item['is_active'] ?? false),
-            ];
-            $charge = isset($item['id']) ? $service->governmentChargeItems()->whereKey($item['id'])->first() : null;
-            if ($charge) {
-                $charge->update($attributes);
-            } else {
-                $charge = $service->governmentChargeItems()->create($attributes);
-            }
-            $retained[] = $charge->id;
-        }
-        $service->governmentChargeItems()->whereNotIn('id', $retained)->delete();
-        $service->updateQuietly(['government_charges' => $service->governmentChargeItems()->where('is_active', true)->sum('amount')]);
-    }
-
     private function syncWorkScopeDefaults(Service $service, array $ids): void
     {
+        if (WorkScopeItem::query()->operational()->whereKey($ids)->count() !== count($ids)) {
+            throw ValidationException::withMessages(['work_scope_item_ids' => 'One or more work items are unavailable.']);
+        }
         $service->defaultWorkScopes()->sync(collect($ids)->values()->mapWithKeys(fn ($id, $order) => [(int) $id => ['is_default' => true, 'display_order' => $order + 1]])->all());
     }
 

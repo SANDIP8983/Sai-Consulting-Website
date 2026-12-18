@@ -77,13 +77,13 @@ class MultiServiceWorkScopeTest extends TestCase
         [$request, $rows, $scopes] = $this->case(2, 1);
         $admin = User::factory()->create();
         $this->actingAs($admin)->patch(route('admin.requests.case-planning.save', $request), $this->payload($rows, fn () => [$scopes[0]->id]))->assertSessionHasNoErrors();
-        $this->actingAs($admin)->patch(route('admin.requests.billing.finalize', $request), ['discount_type' => 'none', 'discount_value' => 0, 'gst_rate' => 18, 'government_charges' => []])->assertSessionHasNoErrors();
+        $this->actingAs($admin)->patch(route('admin.requests.approve', $request), ['payment_required' => true])->assertSessionHasNoErrors();
 
         $this->assertSame('payment_pending', $request->fresh()->status);
-        $this->assertSame(3000.0, (float) $request->fresh()->billing->net_professional_fee);
-        $this->assertSame(540.0, (float) $request->fresh()->billing->gst_amount);
-        $this->assertSame(3540.0, (float) $request->fresh()->billing->grand_total);
-        $this->actingAs($admin)->get(route('admin.requests.show', $request))->assertOk()->assertSee('Save Payment Record');
+        $this->assertNull($request->fresh()->billing);
+        $this->assertTrue($request->fresh()->payment_required);
+        $this->assertSame(2, $request->requestServices()->where('status', 'approved')->count());
+        $this->actingAs($admin)->get(route('admin.requests.show', $request))->assertOk()->assertSee('Mark Payment Received');
     }
 
     private function case(int $serviceCount, int $scopeCount, bool $defaults = false): array

@@ -1,32 +1,43 @@
-@php
-    $paymentEligibleStatuses = ['approved','payment_pending','payment_received','awaiting_staff_assignment','draft_in_progress','ready_for_verification','customer_approved','ready_for_registration','dispatched','completed','archived'];
-    $frozenReviewLifecycle = in_array($customerRequest->status,['received','under_review','need_documents'],true) && $billingState->hasFrozenBilling && $billingState->pricingLocked;
-    $paymentEligible = $customerRequest->file_number && (in_array($customerRequest->status, $paymentEligibleStatuses, true) || $frozenReviewLifecycle) && $billingState->canRecordPayment();
-    $payableAmount = $billingState->grandTotal;
-    $methods = $customerRequest->isOffline() ? ['upi','bank_transfer','cheque','cash','other'] : ['upi','bank_transfer','other'];
-@endphp
-<div class="card border-0 shadow-sm mb-4">
-    <div class="card-header bg-white d-flex justify-content-between align-items-center"><span class="fw-semibold">Payment Management</span><span class="badge text-bg-{{ $customerRequest->isOffline() ? 'secondary' : 'primary' }}">{{ $customerRequest->isOffline() ? 'Offline / Walk-in' : 'Online / Public' }}</span></div>
-    <div class="card-body">
-        <div class="row g-3 mb-4"><div class="col-6"><small class="text-muted">Frozen Billing Total</small><div class="h5 mb-0">{{ $payableAmount === null ? 'Not frozen' : '₹'.number_format($payableAmount,2) }}</div></div><div class="col-6"><small class="text-muted">Confirmed Paid Amount</small><div class="h5 mb-0">₹{{ number_format($billingState->confirmedPaidAmount,2) }}</div></div></div>
-        @error('payment')<div class="alert alert-danger" role="alert">{{ $message }}</div>@enderror
-        @if($billingState->lifecycle === 'invalid_frozen')<div class="alert alert-danger mb-0">Payment cannot be recorded because the frozen billing Grand Total is zero while an accepted service has a professional fee. Approve and freeze the request billing again.</div>
-        @elseif($billingState->lifecycle === 'unpriced')<div class="alert alert-warning mb-0">Accept or reject every selected service, then approve and freeze request billing before recording payment.</div>
-        @elseif(!$paymentEligible && $billingState->paymentStatus === 'paid')<div class="alert alert-success mb-0">Payment is fully confirmed.</div>
-        @elseif(!$paymentEligible && $billingState->paymentStatus === 'not_required')<div class="alert alert-light border mb-0">The frozen Grand Total is zero. Payment is not required.</div>
-        @elseif(!$paymentEligible)<div class="alert alert-light border mb-0">Payment actions are not currently available for this request.</div>@endif
-        @if($customerRequest->fee_updated_at)<div class="small text-muted mt-2">Fee last updated {{ \App\Support\IndiaDateTime::format($customerRequest->fee_updated_at) }} IST by {{ $customerRequest->feeUpdatedBy?->name ?? 'System' }}.</div>@endif
-    </div>
-</div>
-@if($customerRequest->paymentSubmission)
-@php($submission = $customerRequest->paymentSubmission)
-<div class="card border-{{ $submission->status === 'pending' ? 'warning' : ($submission->status === 'verified' ? 'success' : 'danger') }} shadow-sm mb-4">
-    <div class="card-header bg-white d-flex justify-content-between"><span class="fw-semibold">Customer Payment Submission</span><span class="badge text-bg-{{ $submission->status === 'pending' ? 'warning' : ($submission->status === 'verified' ? 'success' : 'danger') }}">{{ str($submission->status)->headline() }}</span></div>
-    <div class="card-body"><div class="row g-3"><div class="col-md-4"><small class="text-muted d-block">UTR / Transaction ID</small><strong>{{ $submission->utr_reference }}</strong></div><div class="col-md-4"><small class="text-muted d-block">Submitted Amount</small><strong>₹{{ number_format((float)$submission->amount, 2) }}</strong></div><div class="col-md-4"><small class="text-muted d-block">Submitted At</small><strong>{{ \App\Support\IndiaDateTime::format($submission->submitted_at) }} IST</strong></div><div class="col-md-4"><small class="text-muted d-block">Source</small><strong>Customer tracking</strong></div>@if($submission->proof_path)<div class="col-md-4"><small class="text-muted d-block">Private Proof</small><a href="{{ route('admin.requests.payment-submission.proof', $customerRequest) }}" class="btn btn-sm btn-outline-primary">Secure Download</a></div>@endif @if($submission->reviewed_at)<div class="col-md-4"><small class="text-muted d-block">Reviewed</small><strong>{{ \App\Support\IndiaDateTime::format($submission->reviewed_at) }} IST by {{ $submission->reviewedBy?->name ?? 'System' }}</strong></div>@endif</div>
-    @if($submission->review_note)<div class="alert alert-light border mt-3 mb-0"><strong>Review note:</strong> {{ $submission->review_note }}</div>@endif
-    @if($submission->status === 'pending')<div class="alert alert-info mt-3">Review the UTR and proof, then use the existing payment form below with status <strong>Received</strong>. Existing billing and overpayment validation remains authoritative.</div><form method="POST" action="{{ route('admin.requests.payment-submission.reject', $customerRequest) }}" class="mt-3">@csrf @method('PATCH')<label class="form-label">Reject / Needs Correction Reason</label><div class="input-group"><input class="form-control" name="review_note" required maxlength="1000"><button class="btn btn-outline-danger">Reject Submission</button></div></form>@endif
-    </div>
-</div>
-@endif
-@if($customerRequest->payments->isNotEmpty())<div class="card border-0 shadow-sm mb-4"><div class="card-header bg-white fw-semibold">Payment History</div><div class="table-responsive"><table class="table table-sm align-middle mb-0"><thead class="table-light"><tr><th>Date</th><th>Status</th><th>Amount</th><th>Method</th><th>Reference</th><th>Recorded By</th></tr></thead><tbody>@foreach($customerRequest->payments as $payment)<tr><td>{{ \App\Support\IndiaDateTime::format($payment->received_at) }} IST</td><td>@include('admin.requests.partials.payment-badge',['status'=>$payment->payment_status])</td><td>₹{{ number_format((float)$payment->amount,2) }}</td><td>{{ str($payment->payment_method)->replace('_',' ')->title() }}</td><td>{{ $payment->transaction_reference ?: '—' }}</td><td>{{ $payment->receivedBy?->name ?? 'System' }}</td></tr>@if($payment->notes || $payment->customer_remark)<tr class="table-light"><td></td><td colspan="5"><small>@if($payment->notes)<strong>Internal:</strong> {{ $payment->notes }} @endif @if($payment->customer_remark)<strong class="ms-2">Customer visible:</strong> {{ $payment->customer_remark }}@endif</small></td></tr>@endif @endforeach</tbody></table></div></div>@endif
-@if($paymentEligible)<div class="card border-0 shadow-sm"><div class="card-header bg-white fw-semibold">Add Payment / Update Payment</div><div class="card-body"><form method="POST" action="{{ route('admin.requests.payments.store',$customerRequest) }}" data-confirm-form>@csrf<div class="row g-3"><div class="col-sm-6"><label class="form-label">Status</label><select name="payment_status" class="form-select" required>@foreach(['pending','received','failed','refunded'] as $status)<option value="{{ $status }}">{{ str($status)->title() }}</option>@endforeach</select></div><div class="col-sm-6"><label class="form-label">Amount</label><input type="number" step="0.01" min="0.01" max="99999999.99" name="amount" value="{{ old('amount') }}" class="form-control" required></div><div class="col-sm-6"><label class="form-label">Method</label><select name="payment_method" class="form-select" required>@foreach($methods as $method)<option value="{{ $method }}">{{ str($method)->replace('_',' ')->title() }}</option>@endforeach</select>@unless($customerRequest->isOffline())<div class="form-text">Cash and cheque are not permitted for online requests.</div>@endunless</div><div class="col-sm-6"><label class="form-label">Payment Date (IST)</label><input type="datetime-local" name="received_at" value="{{ old('received_at',\App\Support\IndiaDateTime::forDateTimeLocal()) }}" class="form-control" required></div><div class="col-12"><label class="form-label">Transaction / Reference Number <span class="text-muted">(optional)</span></label><input name="transaction_reference" value="{{ old('transaction_reference') }}" class="form-control"></div><div class="col-12"><label class="form-label">Internal Admin Note</label><textarea name="notes" class="form-control" rows="2">{{ old('notes') }}</textarea><div class="form-text">Never visible to the customer.</div></div><div class="col-12"><label class="form-label">Customer-visible Payment Remark <span class="text-muted">(optional)</span></label><textarea name="customer_remark" class="form-control" rows="2">{{ old('customer_remark') }}</textarea></div></div><button class="btn btn-success w-100 mt-3">Save Payment Record</button></form></div></div>@endif
+<p class="mb-3">Payment status @include('admin.requests.partials.payment-badge', ['status' => $paymentState])</p>
+@can('requests.approve')
+    @if($customerRequest->canPlan())
+        @unless($customerRequest->usesChecklistWorkflow())
+            @foreach($customerRequest->requestServices as $item)
+                <form method="POST" action="{{ route('admin.requests.services.decision', [$customerRequest, $item]) }}" class="d-flex flex-wrap align-items-center gap-2 mb-3">
+                    @csrf @method('PATCH')
+                    <strong>{{ $item->service_name_en_snapshot ?: $item->service?->name_en }}</strong>
+                    <input name="decision_notes" class="form-control form-control-sm" placeholder="Decision note" value="{{ $item->decision_notes }}">
+                    <button name="decision" value="approved" class="btn btn-sm btn-success">Accept Service</button>
+                    <button name="decision" value="rejected" class="btn btn-sm btn-outline-danger">Reject Service</button>
+                </form>
+            @endforeach
+        @endunless
+        @if($stickyActions['approve'])
+            <form method="POST" action="{{ route('admin.requests.approve', $customerRequest) }}">
+                @csrf @method('PATCH')
+                <fieldset class="mb-3">
+                    <legend class="h6">Payment Required</legend>
+                    @foreach([1 => 'Yes', 0 => 'No'] as $value => $label)
+                        <label class="form-check form-check-inline">
+                            <input class="form-check-input" type="radio" name="payment_required" value="{{ $value }}" required @checked((string)old('payment_required') === (string)$value)>
+                            {{ $label }}
+                        </label>
+                    @endforeach
+                    <div class="form-text">If you choose Yes, processing waits until an admin confirms payment.</div>
+                    @error('payment_required')<div class="text-danger">{{ $message }}</div>@enderror
+                </fieldset>
+                <button class="btn btn-primary">Approve Request</button>
+            </form>
+        @else
+            <p class="text-muted">Decide every selected service and accept at least one before approval.</p>
+        @endif
+    @endif
+@endcan
+@can('payments.manage')
+    @if($stickyActions['mark_paid'])
+        <form method="POST" action="{{ route('admin.requests.payment-received', $customerRequest) }}">
+            @csrf @method('PATCH')
+            <button class="btn btn-success">Mark Payment Received</button>
+        </form>
+    @endif
+@endcan

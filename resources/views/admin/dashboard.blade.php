@@ -25,7 +25,7 @@
         @foreach([
             'today_requests'=>['Today\'s Requests','primary',['date_from'=>today()->toDateString(),'date_to'=>today()->toDateString()]],
             'pending_approval'=>['Pending Approval','warning',['queue'=>'pending_approval']],
-            'pending_payment'=>['Pending Payment','danger',['payment_status'=>'pending']],
+            'pending_payment'=>['Pending Payment','danger',['status'=>'payment_pending']],
             'in_progress'=>['In Progress','primary',['processing_state'=>'in_progress']],
             'ready_for_dispatch'=>['Ready For Dispatch','info',['dispatch_state'=>'pending']],
             'completed_today'=>['Completed Today','success',['status'=>'completed','date_from'=>today()->toDateString(),'date_to'=>today()->toDateString()]],

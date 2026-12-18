@@ -6,15 +6,12 @@ use App\Enums\NotificationMilestone;
 use App\Models\CustomerNotificationDelivery;
 use App\Models\CustomerRequest;
 use App\Models\Appointment;
-use App\Models\RequestPayment;
 use App\Models\RequestRevenueEntry;
-use App\Services\RequestBillingStateResolver;
 use App\Support\IndiaDateTime;
 
 final class Msg91WhatsAppTemplateFactory
 {
     public function __construct(
-        private readonly RequestBillingStateResolver $billing,
         private readonly WhatsAppLanguageResolver $languages,
     ) {}
 
@@ -84,8 +81,6 @@ final class Msg91WhatsAppTemplateFactory
 
         return match ($milestone) {
             NotificationMilestone::RequestReceived => [...$common, (string) $request->reference_no],
-            NotificationMilestone::Accepted => $this->accepted($request, $common),
-            NotificationMilestone::PaymentReceived => $this->paymentReceived($request, $sourceType, $sourceId, $common),
             NotificationMilestone::Rejected => [...$common, (string) $request->reference_no, $this->rejectionReason($request)],
             NotificationMilestone::Completed => [...$common, (string) $request->file_number],
             NotificationMilestone::FinalDraftReady => [...$common, (string) $request->file_number],
@@ -95,27 +90,6 @@ final class Msg91WhatsAppTemplateFactory
             NotificationMilestone::RevenueEntryRejected => $this->entry($request, $sourceType, $sourceId, $common, false, true, $context),
             default => null,
         };
-    }
-
-    private function accepted(CustomerRequest $request, array $common): ?array
-    {
-        $state = $this->billing->resolve($request);
-        if (! $state->paymentRequired || $state->balanceDue === null || $state->balanceDue <= 0) {
-            return null;
-        }
-
-        return [...$common, (string) $request->reference_no, (string) $request->file_number, $this->money($state->balanceDue)];
-    }
-
-    private function paymentReceived(CustomerRequest $request, ?string $sourceType, ?int $sourceId, array $common): ?array
-    {
-        if ($sourceType !== 'payment' || ! $sourceId) {
-            return null;
-        }
-
-        $payment = RequestPayment::query()->where('request_id', $request->id)->where('payment_status', 'received')->find($sourceId);
-
-        return $payment ? [...$common, $this->money((float) $payment->amount), (string) $request->file_number] : null;
     }
 
     private function dispatch(CustomerRequest $request, array $common): ?array
@@ -172,10 +146,5 @@ final class Msg91WhatsAppTemplateFactory
         $reason = $request->requestServices->pluck('customer_decision_message')->filter()->unique()->implode(' ');
 
         return $reason !== '' ? $reason : 'Please contact Sai Consulting for more information.';
-    }
-
-    private function money(float $amount): string
-    {
-        return number_format($amount, 2, '.', '');
     }
 }

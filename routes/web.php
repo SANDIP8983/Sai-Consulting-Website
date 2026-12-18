@@ -7,8 +7,6 @@ use App\Http\Controllers\Admin\CommonRequiredDocumentController;
 use App\Http\Controllers\Admin\CustomerNotificationLogController;
 use App\Http\Controllers\Admin\CustomerRequestController as AdminCustomerRequestController;
 use App\Http\Controllers\Admin\DashboardController;
-use App\Http\Controllers\Admin\GovernmentChargeTypeController;
-use App\Http\Controllers\Admin\PaymentSubmissionController as AdminPaymentSubmissionController;
 use App\Http\Controllers\Admin\ProfileController;
 use App\Http\Controllers\Admin\RequestAssignmentController;
 use App\Http\Controllers\Admin\RequestDispatchController;
@@ -24,16 +22,13 @@ use App\Http\Controllers\Admin\StaffUserController;
 use App\Http\Controllers\AppointmentController;
 use App\Http\Controllers\BrandingAssetController;
 use App\Http\Controllers\CustomerRequestController;
-use App\Http\Controllers\DynamicUpiQrController;
 use App\Http\Controllers\HomeController;
-use App\Http\Controllers\PaymentSubmissionController;
 use App\Http\Controllers\PublicInformationController;
 use App\Http\Controllers\PublicRequestPdfController;
 use App\Http\Controllers\PublicServiceController;
 use App\Http\Controllers\SeoController;
 use App\Http\Controllers\SignedFinalDocumentController;
 use App\Http\Controllers\TrackedFinalDocumentController;
-use App\Http\Controllers\UpiQrController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', HomeController::class)->name('home');
@@ -70,16 +65,6 @@ Route::get('/request/track', [CustomerRequestController::class, 'track'])
 Route::post('/request/track', [CustomerRequestController::class, 'lookup'])
     ->middleware('throttle:10,1')
     ->name('request.track.lookup');
-
-Route::post('/request/track/{customerRequest}/payment-submission', PaymentSubmissionController::class)
-    ->middleware('throttle:5,1')
-    ->name('request.track.payment-submission');
-
-Route::get('/request/track/{customerRequest}/upi-qr', DynamicUpiQrController::class)
-    ->middleware('throttle:30,1')
-    ->name('request.track.dynamic-upi-qr');
-
-Route::get('/payment/upi-qr', UpiQrController::class)->name('payments.upi-qr');
 
 Route::get('/request/track/{customerRequest}/pdf/{documentType}', PublicRequestPdfController::class)
     ->middleware('throttle:10,1')
@@ -142,18 +127,15 @@ Route::middleware(['auth', 'active', 'can:requests.view', 'request.assigned'])
         Route::patch('/{customerRequest}/services/{requestService}', 'decideService')->middleware('can:requests.approve')->name('services.decision');
         Route::patch('/{customerRequest}/case-planning', 'saveCasePlanning')->middleware('can:requests.approve')->name('case-planning.save');
         Route::post('/{customerRequest}/services', 'addService')->middleware('can:requests.approve')->name('services.add');
-        Route::patch('/{customerRequest}/services/{requestService}/fee', 'updateServiceFee')->middleware('can:billing.manage')->name('services.fee.update');
         Route::delete('/{customerRequest}/services/{requestService}', 'removeService')->middleware('can:requests.approve')->name('services.remove');
         Route::patch('/{customerRequest}/case-planning/reject', 'rejectCase')->middleware('can:requests.approve')->name('case-planning.reject');
         Route::patch('/{customerRequest}/case-planning/complete', 'completePlanned')->middleware('can:requests.approve')->name('case-planning.complete');
         Route::patch('/{customerRequest}/work-scopes/{workScope}', 'updateWorkScope')->middleware('can:processing.manage')->name('work-scopes.update');
-        Route::patch('/{customerRequest}/billing/finalize', 'finalizeBilling')->middleware('can:billing.manage')->name('billing.finalize');
-        Route::patch('/{customerRequest}/billing/unlock', 'unlockBilling')->middleware('can:billing.manage')->name('billing.unlock');
+        Route::patch('/{customerRequest}/approve', 'approve')->middleware('can:requests.approve')->name('approve');
         Route::patch('/{customerRequest}/estimate', 'estimate')->middleware('can:billing.manage')->name('estimate');
         Route::patch('/{customerRequest}/contact', 'updateContact')->middleware('can:requests.manage')->name('contact.update');
         Route::post('/{customerRequest}/remarks', 'remark')->middleware('can:requests.manage')->name('remarks.store');
-        Route::post('/{customerRequest}/payments', 'payment')->middleware('can:payments.manage')->name('payments.store');
-        Route::patch('/{customerRequest}/fee', 'fee')->middleware('can:billing.manage')->name('fee.update');
+        Route::patch('/{customerRequest}/payment-received', 'confirmPayment')->middleware('can:payments.manage')->name('payment-received');
         Route::put('/{customerRequest}/assignment', RequestAssignmentController::class)->middleware('can:requests.assign')->name('assignment.update');
         Route::get('/{customerRequest}/documents/{document}', RequestDocumentController::class)->name('documents.download');
         Route::post('/{customerRequest}/final-documents', [RequestFinalDocumentController::class, 'store'])->middleware('can:requests.manage')->name('final-documents.store');
@@ -161,8 +143,6 @@ Route::middleware(['auth', 'active', 'can:requests.view', 'request.assigned'])
         Route::delete('/{customerRequest}/final-documents/{finalDocument}', [RequestFinalDocumentController::class, 'destroy'])->middleware('can:requests.manage')->name('final-documents.destroy');
         Route::get('/{customerRequest}/final-documents/{finalDocument}', [RequestFinalDocumentController::class, 'download'])->name('final-documents.download');
         Route::get('/{customerRequest}/pdf/{documentType}', RequestPdfController::class)->name('pdf.download');
-        Route::get('/{customerRequest}/payment-submission/proof', [AdminPaymentSubmissionController::class, 'proof'])->name('payment-submission.proof');
-        Route::patch('/{customerRequest}/payment-submission/reject', [AdminPaymentSubmissionController::class, 'reject'])->middleware('can:payments.manage')->name('payment-submission.reject');
     });
 
 Route::middleware(['auth', 'active', 'can:settings.manage'])->get('/admin/settings/branding/{asset}', [BrandingAssetController::class, 'privateAsset'])->name('admin.settings.branding.asset');
@@ -234,12 +214,6 @@ Route::middleware(['auth', 'active', 'can:services.manage'])
         Route::delete('/{service}', 'destroy')->name('destroy');
     });
 
-Route::middleware(['auth', 'active', 'can:services.manage'])->prefix('admin/government-charge-types')->name('admin.government-charge-types.')->controller(GovernmentChargeTypeController::class)->group(function () {
-    Route::get('/', 'index')->name('index');
-    Route::post('/', 'store')->name('store');
-    Route::put('/{governmentChargeType}', 'update')->name('update');
-});
-
 Route::middleware(['auth', 'active', 'can:documents.manage'])->prefix('admin/required-documents')->name('admin.required-documents.')->controller(ServiceRequiredDocumentController::class)->group(function () {
     Route::get('/', 'index')->name('index');
     Route::get('/create', 'create')->name('create');
@@ -269,8 +243,6 @@ Route::middleware(['auth', 'active', 'can:settings.manage'])
         Route::put('/office', 'updateOffice')->name('office.update');
         Route::get('/contact', 'contact')->name('contact');
         Route::put('/contact', 'updateContact')->name('contact.update');
-        Route::get('/payments', 'payments')->name('payments');
-        Route::put('/payments', 'updatePayments')->name('payments.update');
         Route::get('/office-timings', 'officeTimings')->name('office-timings');
         Route::put('/office-timings', 'updateOfficeTimings')->name('office-timings.update');
         Route::get('/holidays', 'holidays')->name('holidays');

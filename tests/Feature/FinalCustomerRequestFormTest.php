@@ -13,7 +13,7 @@ class FinalCustomerRequestFormTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_multiple_service_submission_preserves_fee_and_government_charge_snapshots(): void
+    public function test_multiple_service_submission_omits_fees_and_preserves_historical_charge_configuration(): void
     {
         $first = $this->service('sale-deed', 1000, 18, 5);
         $second = $this->service('mutation', 500, 5, 9);
@@ -29,11 +29,14 @@ class FinalCustomerRequestFormTest extends TestCase
         $request = CustomerRequest::query()->with('requestServices')->sole();
         $response->assertRedirect(route('request.success'));
         $this->assertCount(2, $request->requestServices);
-        $gstTotal = $request->requestServices->sum(fn ($item) => (float) $item->professional_fee * (float) $item->gst_rate / 100);
-        $this->assertSame(205.0, $gstTotal);
-        $this->assertSame(0.0, (float) $request->requestServices->sum('government_charges'));
-        $this->assertSame(2055.0, (float) $request->amount_due);
-        $this->assertSame([], $request->requestServices->firstWhere('service_id', $first->id)->government_charges_snapshot);
+        $this->assertNull($request->payment_required);
+        $this->assertSame('0.00', $request->amount_due);
+        foreach ($request->requestServices as $row) {
+            $this->assertSame('0.00', $row->professional_fee);
+            $this->assertSame('0.00', $row->gst_rate);
+            $this->assertNull($row->government_charges_snapshot);
+        }
+        $this->assertSame('Stamp Duty', $first->governmentChargeItems()->sole()->name);
         $this->assertSame('Property Card', $request->requestServices->firstWhere('service_id', $first->id)->required_documents_snapshot[0]['name_en']);
         $this->get(route('request.success'))->assertOk()->assertSee($request->reference_no)->assertSee('Sale Deed')->assertSee('Mutation');
     }

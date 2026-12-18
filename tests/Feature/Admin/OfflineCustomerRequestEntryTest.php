@@ -47,7 +47,8 @@ class OfflineCustomerRequestEntryTest extends TestCase
         $this->assertSame('offline', $request->request_origin);
         $this->assertSame('received', $request->status);
         $this->assertMatchesRegularExpression('/^SC\/\d{4}\/000001$/', $request->reference_no);
-        $this->assertSame('750.00', $request->amount_due);
+        $this->assertSame('0.00', $request->amount_due);
+        $this->assertNull($request->payment_required);
         $this->assertSame('2026-08-24', $request->estimated_completion_date->toDateString());
         $document = $request->documents()->sole();
         $this->assertSame('admin', $document->source);

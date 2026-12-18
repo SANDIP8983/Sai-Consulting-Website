@@ -3,10 +3,7 @@
 namespace App\Services;
 
 use App\Models\CustomerRequest;
-use App\Models\User;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Validation\ValidationException;
 
 class AdminRequestManagementService
 {
@@ -14,7 +11,7 @@ class AdminRequestManagementService
     {
         return CustomerRequest::query()
             ->when(request()->user()?->role === 'staff', fn ($query) => $query->where('assigned_user_id', request()->user()->id))
-            ->with(['service:id,name_en,name_gu', 'requestServices.service:id,name_en,name_gu', 'requestServices.workScopes', 'billing', 'payments', 'dispatches'])
+            ->with(['service:id,name_en,name_gu', 'requestServices.service:id,name_en,name_gu', 'requestServices.workScopes', 'dispatches'])
             ->when($filters['q'] ?? null, fn ($q, $term) => $q->where(fn ($q) => $q->where('reference_no', 'like', "%{$term}%")->orWhere('file_number', 'like', "%{$term}%")->orWhere('name', 'like', "%{$term}%")->orWhere('mobile', 'like', "%{$term}%")->orWhere('property_village', 'like', "%{$term}%")->orWhere('village', 'like', "%{$term}%")->orWhere('survey_numbers', 'like', "%{$term}%")->orWhere('khata_number', 'like', "%{$term}%")->orWhereHas('requestServices.service', fn ($service) => $service->where('name_en', 'like', "%{$term}%")->orWhere('name_gu', 'like', "%{$term}%"))))
             ->when($filters['village'] ?? null, fn ($q, $v) => $q->where(fn ($q) => $q->where('property_village', 'like', "%{$v}%")->orWhere('village', 'like', "%{$v}%")->orWhere('revenue_village', 'like', "%{$v}%")))
             ->when($filters['survey_number'] ?? null, fn ($q, $v) => $q->where('survey_numbers', 'like', "%{$v}%"))
@@ -74,21 +71,13 @@ class AdminRequestManagementService
             'requestServices.service',
             'requestServices.decidedBy:id,name',
             'requestServices.addedBy:id,name',
-            'requestServices.approvalHistory' => fn ($q) => $q->with('approvedBy:id,name')->latest(),
             'requestServices.workScopes.updatedBy:id,name',
             'requestServices.workScopes.history' => fn ($q) => $q->with('changedBy:id,name')->latest(),
             'requestServices.service.defaultWorkScopes',
-            'billing.charges',
-            'billing.appliedBy:id,name',
-            'billing.unlockedBy:id,name',
-            'billing.history' => fn ($q) => $q->with('changedBy:id,name')->latest(),
-            'feeUpdatedBy:id,name',
             'documents.requiredDocument',
             'finalDocuments' => fn ($q) => $q->with('uploadedBy:id,name')->withCount('deliveries')->latest(),
             'finalDocumentDeliveries' => fn ($q) => $q->with(['documents:id,original_name', 'initiatedBy:id,name'])->latest(),
             'statusHistory' => fn ($q) => $q->with('changedBy:id,name')->latest(),
-            'payments' => fn ($q) => $q->with('receivedBy:id,name')->latest('received_at'),
-            'paymentSubmission.reviewedBy:id,name',
             'dispatches' => fn ($q) => $q->with(['performedBy:id,name', 'updatedBy:id,name', 'proofs', 'history.changedBy:id,name'])->latest('dispatch_date'),
             'processing.fileInCharge:id,name',
             'assignedUser:id,name,role,is_active',
@@ -100,23 +89,5 @@ class AdminRequestManagementService
             'revenueEntries' => fn ($q) => $q->with(['documents', 'history.changedBy:id,name'])->oldest(),
             'revenueEntryHistory' => fn ($q) => $q->with('changedBy:id,name')->latest(),
         ]);
-    }
-
-    public function updateFinalFee(CustomerRequest $request, float $fee, User $user): void
-    {
-        DB::transaction(function () use ($request, $fee, $user): void {
-            $lockedRequest = CustomerRequest::query()->lockForUpdate()->findOrFail($request->id);
-            $eligibleStatuses = ['approved', 'payment_pending', 'payment_received', 'draft_in_progress', 'ready_for_verification', 'customer_approved', 'ready_for_registration', 'dispatched', 'completed', 'archived'];
-            if (! $lockedRequest->file_number || ! in_array($lockedRequest->status, $eligibleStatuses, true)) {
-                throw ValidationException::withMessages(['final_fee' => 'Final fee can only be set after approval and file-number assignment.']);
-            }
-            if ($lockedRequest->billing()->exists()) {
-                throw ValidationException::withMessages(['final_fee' => 'This request has a billing snapshot. Update its billing summary instead of changing the payment amount.']);
-            }
-            if ($lockedRequest->billing()->whereNotNull('pricing_locked_at')->whereNull('pricing_unlocked_at')->exists() || $lockedRequest->requestServices()->whereNotNull('pricing_locked_at')->exists()) {
-                throw ValidationException::withMessages(['final_fee' => 'Finalized pricing must be changed per service using the explicit Unlock action.']);
-            }
-            $lockedRequest->update(['amount_due' => $fee, 'fee_updated_by' => $user->id, 'fee_updated_at' => now()]);
-        });
     }
 }

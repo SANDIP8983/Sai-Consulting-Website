@@ -21,7 +21,6 @@ class RequestDecisionNormalizer
         $request->update([
             'status' => 'rejected',
             'payment_status' => 'not_required',
-            'amount_due' => 0,
             'assigned_user_id' => null,
             'assigned_by' => null,
             'assigned_at' => null,

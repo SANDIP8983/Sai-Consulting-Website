@@ -4,9 +4,6 @@ document.addEventListener('DOMContentLoaded', () => {
     const services = {{ Illuminate\Support\Js::from($services->mapWithKeys(fn ($service) => [(string) $service->id => [
         'gu' => $service->name_gu,
         'en' => $service->name_en,
-        'fee' => (float) $service->service_fee,
-        'gst' => (float) $service->gst_rate,
-        'government' => (float) ($service->activeGovernmentChargeItems->sum('amount') ?: $service->government_charges),
         'property' => (bool) $service->requires_property_documents,
         'days' => $service->estimated_days,
         'docs' => $service->activeRequiredDocuments->map(fn ($document) => [
@@ -21,7 +18,6 @@ document.addEventListener('DOMContentLoaded', () => {
     const panels = [...document.querySelectorAll('[data-step]')];
     const steps = [...document.querySelectorAll('.request-step')];
     const checks = [...document.querySelectorAll('.service-choice-input')];
-    const money = value => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(value);
     const selected = () => checks.filter(check => check.checked).map(check => services[check.value]);
     const strength = { optional: 1, any_one_required: 2, required: 3 };
     let step = 1;
@@ -54,18 +50,6 @@ document.addEventListener('DOMContentLoaded', () => {
             });
     }
 
-    function totals() {
-        const items = selected();
-        const professional = items.reduce((total, service) => total + service.fee, 0);
-        const gst = items.reduce((total, service) => total + service.fee * service.gst / 100, 0);
-        const government = items.reduce((total, service) => total + service.government, 0);
-        document.getElementById('professional-total').textContent = money(professional);
-        document.getElementById('gst-total').textContent = money(gst);
-        document.getElementById('government-total').textContent = money(government);
-        document.getElementById('grand-total').textContent = money(professional + gst + government);
-        renderDocuments();
-    }
-
     function mappedFiles() {
         return [...document.querySelectorAll('.document-upload-input')]
             .filter(input => input.files.length)
@@ -77,7 +61,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const files = mappedFiles();
         const days = Math.max(0, ...items.map(service => service.days || 0));
         const propertyCard = items.some(service => service.property) ? `<div class="col-md-6"><div class="review-card"><h3>Property Details</h3><div>${safe(document.getElementById('property_village').value)}, ${safe(document.getElementById('property_taluka').value)}, ${safe(document.getElementById('property_district').value)}</div></div></div>` : '';
-        document.getElementById('request-review').innerHTML = `<div class="col-md-6"><div class="review-card"><h3>Customer Information</h3><strong>${safe(document.getElementById('name').value)}</strong><div>${safe(document.getElementById('mobile').value)}</div></div></div>${propertyCard}<div class="col-md-6"><div class="review-card"><h3>Selected Services</h3><ul>${items.map(service => `<li>${safe(service.gu)} / ${safe(service.en)}</li>`).join('')}</ul><div>Estimated: ${days || 'After review'} day(s)</div></div></div><div class="col-md-6"><div class="review-card"><h3>Fee Summary</h3><div>${document.getElementById('professional-total').textContent} Professional</div><div>${document.getElementById('gst-total').textContent} GST Extra</div><div>${document.getElementById('government-total').textContent} Government</div><strong>${document.getElementById('grand-total').textContent}</strong></div></div><div class="col-md-6"><div class="review-card"><h3>Documents Selected</h3>${files.length ? `<ul>${files.map(item => `<li><strong>${safe(item.name)}</strong> — ${safe(item.file.name)}</li>`).join('')}</ul>` : 'No documents selected'}</div></div>`;
+        document.getElementById('request-review').innerHTML = `<div class="col-md-6"><div class="review-card"><h3>Customer Information</h3><strong>${safe(document.getElementById('name').value)}</strong><div>${safe(document.getElementById('mobile').value)}</div></div></div>${propertyCard}<div class="col-md-6"><div class="review-card"><h3>Selected Services</h3><ul>${items.map(service => `<li>${safe(service.gu)} / ${safe(service.en)}</li>`).join('')}</ul><div>Estimated: ${days || 'After review'} day(s)</div></div></div><div class="col-md-6"><div class="review-card"><h3>Documents Selected</h3>${files.length ? `<ul>${files.map(item => `<li><strong>${safe(item.name)}</strong> — ${safe(item.file.name)}</li>`).join('')}</ul>` : 'No documents selected'}</div></div>`;
     }
 
     function render() {
@@ -96,7 +80,7 @@ document.addEventListener('DOMContentLoaded', () => {
         propertyInputs.forEach(input => input.required = required);
     }
 
-    checks.forEach(check => check.addEventListener('change', () => { totals(); propertyRules(); }));
+    checks.forEach(check => check.addEventListener('change', () => { renderDocuments(); propertyRules(); }));
     document.querySelector('[data-step="3"]').addEventListener('change', event => {
         if (!event.target.matches('.document-upload-input')) return;
         const file = event.target.files[0];
@@ -129,7 +113,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
     document.getElementById('previous-step').addEventListener('click', () => { step--; render(); });
     document.getElementById('final-request-form').addEventListener('submit', () => { const button = document.getElementById('submit-request'); button.disabled = true; button.textContent = 'Submitting securely...'; });
-    propertyRules(); totals(); render();
+    propertyRules(); renderDocuments(); render();
 });
 </script>
 @endpush

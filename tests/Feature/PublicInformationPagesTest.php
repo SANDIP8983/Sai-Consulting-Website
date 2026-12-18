@@ -61,14 +61,15 @@ class PublicInformationPagesTest extends TestCase
         $response = $this->get(route('faq'))->assertOk()
             ->assertSee('Sai Consulting કઈ સેવાઓ આપે છે?')
             ->assertSee('શું Aadhaar, PAN અથવા અન્ય KYC દસ્તાવેજો વેબસાઇટ પર અપલોડ કરવા પડે?')
-            ->assertSee('Government Charges અને Professional Feeમાં શું તફાવત છે?')
+            ->assertSee('ચુકવણી જરૂરી છે કે નહીં તે કેવી રીતે જાણી શકું?')
+            ->assertDontSee('Government Charges')->assertDontSee('Professional Fee')
             ->assertSee('aria-expanded=', false)
             ->assertSee('aria-controls=', false)
             ->assertDontSee('account_number')
             ->assertDontSee('ifsc')
             ->assertDontSee('tel:');
 
-        $this->assertSame(15, substr_count($response->getContent(), 'class="accordion-item"'));
+        $this->assertSame(12, substr_count($response->getContent(), 'class="accordion-item"'));
         $this->assertSingleH1($response->getContent());
     }
 
@@ -100,13 +101,13 @@ class PublicInformationPagesTest extends TestCase
     {
         $expectations = [
             'privacy-policy' => ['ગોપનીયતા નીતિ', 'Aadhaar', 'સંપૂર્ણ સુરક્ષાની ખાતરી આપી શકાતી નથી'],
-            'terms' => ['નિયમો અને શરતો', 'વકીલાતની પ્રેક્ટિસ કરવામાં આવતી નથી', 'Government Charges'],
-            'refund-policy' => ['રિફંડ નીતિ', 'Government Charges', 'Professional Feeથી અલગ'],
+            'terms' => ['નિયમો અને શરતો', 'વકીલાતની પ્રેક્ટિસ કરવામાં આવતી નથી', 'ચુકવણી જરૂરી છે કે નહીં'],
+            'refund-policy' => ['રિફંડ નીતિ', 'Payment Dispute', 'Refund Processing'],
             'disclaimer' => ['અસ્વીકરણ', 'સ્પષ્ટ Title', 'Registration outcome'],
         ];
 
         foreach ($expectations as $route => $texts) {
-            $response = $this->get(route($route))->assertOk()->assertDontSee('tel:');
+            $response = $this->get(route($route))->assertOk()->assertDontSee('tel:')->assertDontSee('Government Charges')->assertDontSee('Professional Fee');
             foreach ($texts as $text) {
                 $response->assertSee($text);
             }

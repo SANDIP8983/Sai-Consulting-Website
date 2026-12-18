@@ -21,8 +21,8 @@ class SaleDeedServiceConfigurationSeeder extends Seeder
             ];
             foreach ($definitions as $slug => $definition) {
                 $service = Service::query()->firstOrCreate(['slug' => $slug], [
-                    'name_en' => $definition['name_en'], 'name_gu' => $definition['name_gu'], 'service_fee' => 1999,
-                    'gst_rate' => 18, 'advance_percentage' => 100, 'estimated_days' => 4, 'processing_time_label' => '4 Working Days',
+                    'name_en' => $definition['name_en'], 'name_gu' => $definition['name_gu'],
+                    'estimated_days' => 4, 'processing_time_label' => '4 Working Days',
                     'is_active' => true, 'available_online' => true, 'available_offline' => true,
                     'requires_property_documents' => true, 'requires_dispatch' => true,
                     'requires_payment_before_processing' => true, 'uses_drafting_workflow' => true,

@@ -6,7 +6,6 @@ use App\Http\Requests\StoreCustomerRequestRequest;
 use App\Http\Requests\TrackCustomerRequestRequest;
 use App\Models\Service;
 use App\Services\HomepageService;
-use App\Services\PaymentSubmissionService;
 use App\Services\PublicRequestTrackingService;
 use App\Services\RequestWorkflowService;
 use Illuminate\Contracts\View\View;
@@ -17,7 +16,7 @@ class CustomerRequestController extends Controller
 {
     public function create(): View
     {
-        $services = Service::query()->visibleOnPublicWebsite()->where('available_online', true)->with(['activeRequiredDocuments', 'activeGovernmentChargeItems'])
+        $services = Service::query()->visibleOnPublicWebsite()->where('available_online', true)->with(['activeRequiredDocuments'])
             ->orderBy('sort_order')->orderBy('name_en')->get();
 
         return view('frontend.request.create', compact('services'));
@@ -46,7 +45,7 @@ class CustomerRequestController extends Controller
             : redirect()->route('request.create');
     }
 
-    public function track(Request $request, PublicRequestTrackingService $tracking, HomepageService $homepage, PaymentSubmissionService $payments): View
+    public function track(Request $request, PublicRequestTrackingService $tracking, HomepageService $homepage): View
     {
         $verified = $request->session()->get('public_tracking.last_verified');
         $customerRequest = null;
@@ -56,12 +55,11 @@ class CustomerRequestController extends Controller
 
         return view('frontend.request.track', [
             'customerRequest' => $customerRequest,
-            'upiPayment' => $customerRequest ? $payments->options($customerRequest) : null,
             'whatsappUrl' => $homepage->publicSiteData()['whatsappUrl'],
         ]);
     }
 
-    public function lookup(TrackCustomerRequestRequest $request, PublicRequestTrackingService $tracking, HomepageService $homepage, PaymentSubmissionService $payments): View
+    public function lookup(TrackCustomerRequestRequest $request, PublicRequestTrackingService $tracking, HomepageService $homepage): View
     {
         $customerRequest = $tracking->find(
             $request->validated('reference_no'),
@@ -70,6 +68,6 @@ class CustomerRequestController extends Controller
         $request->session()->put('public_tracking.verified_requests.'.$customerRequest->id, now()->timestamp);
         $request->session()->put('public_tracking.last_verified', ['reference_no' => $customerRequest->reference_no, 'mobile' => $request->validated('mobile'), 'verified_at' => now()->timestamp]);
 
-        return view('frontend.request.track', ['customerRequest' => $customerRequest, 'upiPayment' => $payments->options($customerRequest), 'whatsappUrl' => $homepage->publicSiteData()['whatsappUrl']]);
+        return view('frontend.request.track', ['customerRequest' => $customerRequest, 'whatsappUrl' => $homepage->publicSiteData()['whatsappUrl']]);
     }
 }

@@ -21,9 +21,7 @@ return [
     'default_language' => env('MSG91_WHATSAPP_DEFAULT_LANGUAGE', 'gu'),
     'templates' => [
         NotificationMilestone::RequestReceived->value => $template('request_received', 'REQUEST_RECEIVED', 3),
-        NotificationMilestone::Accepted->value => $template('request_accepted_payment_pending', 'REQUEST_ACCEPTED_PAYMENT_PENDING', 5),
-        // The event key is intentionally different from the verified MSG91 template name.
-        NotificationMilestone::PaymentReceived->value => $template('payment_received', 'PAYMENT_RECEIVED', 4),
+        // Accepted and PaymentReceived need approved amount-free provider templates.
         NotificationMilestone::Rejected->value => $template('request_rejected', 'REQUEST_REJECTED', 4),
         NotificationMilestone::Completed->value => $template('work_completed', 'WORK_COMPLETED', 3),
         NotificationMilestone::FinalDraftReady->value => $template('document_ready', 'DOCUMENT_READY', 3),

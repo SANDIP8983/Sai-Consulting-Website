@@ -5,73 +5,42 @@ namespace Tests\Feature\Admin;
 use App\Models\CustomerRequest;
 use App\Models\Service;
 use App\Models\User;
-use App\Services\RequestWorkflowService;
 use App\Support\IndiaDateTime;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
 
 class ManualPaymentManagementTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_guest_cannot_manage_payments(): void
+    public function test_guest_cannot_confirm_or_approve(): void
     {
-        $request = $this->request(['status' => 'approved', 'file_number' => 'SC/2026/F000001']);
-        $this->post(route('admin.requests.payments.store', $request), $this->paymentPayload())->assertRedirect(route('login'));
-        $this->patch(route('admin.requests.fee.update', $request), ['final_fee' => 1000])->assertRedirect(route('login'));
+        $case = $this->request();
+        $this->patch(route('admin.requests.payment-received', $case))->assertRedirect();
+        $this->patch(route('admin.requests.approve', $case), ['payment_required' => false])->assertRedirect();
+        $this->assertNull($case->fresh()->payment_required);
     }
 
-    public function test_payment_and_fee_cannot_be_recorded_before_approval_or_file_number(): void
+    public static function ineligibleCases(): array
     {
-        $admin = User::factory()->create();
-        $request = $this->request();
-        $this->actingAs($admin)->post(route('admin.requests.payments.store', $request), $this->paymentPayload())->assertSessionHasErrors('payment');
-        $this->actingAs($admin)->patch(route('admin.requests.fee.update', $request), ['final_fee' => 1000])->assertSessionHasErrors('final_fee');
-        $this->assertDatabaseCount('request_payments', 0);
+        return [
+            ['received', 'pending', null], ['under_review', 'pending', 'SC/2026/F000013'],
+            ['payment_pending', 'pending', null], ['rejected', 'pending', 'SC/2026/F000013'],
+            ['closed', 'pending', 'SC/2026/F000013'], ['archived', 'pending', 'SC/2026/F000013'],
+            ['awaiting_staff_assignment', 'not_required', 'SC/2026/F000013'],
+            ['awaiting_staff_assignment', 'received', 'SC/2026/F000013'],
+        ];
     }
 
-    public function test_admin_can_set_fee_and_append_pending_then_received_payment_history(): void
+    #[\PHPUnit\Framework\Attributes\DataProvider('ineligibleCases')]
+    public function test_confirmation_is_not_available_for_ineligible_cases(string $status, string $payment, ?string $file): void
     {
-        $admin = User::factory()->create();
-        $request = $this->request(['status' => 'approved', 'file_number' => 'SC/2026/F000001']);
-        $this->actingAs($admin)->patch(route('admin.requests.fee.update', $request), ['final_fee' => 1250])->assertSessionHasNoErrors();
-        $this->createFrozenBilling($request, 1250);
-        $this->actingAs($admin)->post(route('admin.requests.payments.store', $request), $this->paymentPayload(['payment_status' => 'pending']))->assertSessionHasNoErrors();
-        $this->actingAs($admin)->post(route('admin.requests.payments.store', $request), $this->paymentPayload(['amount' => 1250, 'payment_status' => 'received', 'customer_remark' => 'Payment confirmed.']))->assertSessionHasNoErrors();
-
-        $request->refresh();
-        $this->assertSame('1250.00', $request->amount_due);
-        $this->assertSame($admin->id, $request->fee_updated_by);
-        $this->assertSame('awaiting_staff_assignment', $request->status);
-        $this->assertSame('received', $request->payment_status);
-        $this->assertDatabaseCount('request_payments', 2);
-    }
-
-    public function test_payment_datetime_defaults_to_india_time_and_round_trips_once_to_utc(): void
-    {
-        config(['app.timezone' => 'UTC', 'app.display_timezone' => 'Asia/Kolkata']);
-        CarbonImmutable::setTestNow('2026-08-15 12:55:00 UTC');
-        $admin = User::factory()->create();
-        $request = $this->request(['status' => 'approved', 'file_number' => 'SC/2026/F000001']);
-        $this->createFrozenBilling($request, 500);
-
-        $this->actingAs($admin)->get(route('admin.requests.show', $request))
-            ->assertOk()
-            ->assertSee('type="datetime-local" name="received_at" value="2026-08-15T18:25"', false)
-            ->assertSee('Payment Date (IST)')
-            ->assertSee('15 Aug 2026, 6:25 PM IST');
-
-        $this->actingAs($admin)->post(route('admin.requests.payments.store', $request), $this->paymentPayload([
-            'received_at' => '2026-08-15T18:25',
-        ]))->assertSessionHasNoErrors();
-
-        $payment = $request->payments()->sole();
-        $this->assertSame('2026-08-15 12:55:00', $payment->getRawOriginal('received_at'));
-        $this->assertSame('15 Aug 2026, 6:25 PM', IndiaDateTime::format($payment->received_at));
-        $this->actingAs($admin)->get(route('admin.requests.show', $request))->assertSee('15 Aug 2026, 6:25 PM IST');
-        CarbonImmutable::setTestNow();
+        $case = $this->request(['status' => $status, 'payment_status' => $payment, 'file_number' => $file]);
+        $this->actingAs(User::factory()->create())->patch(route('admin.requests.payment-received', $case))->assertSessionHasErrors('payment');
+        $this->assertNull($case->fresh()->payment_received_at);
+        $this->assertFalse($case->payments()->exists());
+        $this->assertSame($status, $case->fresh()->status);
     }
 
     public function test_date_only_values_are_not_shifted_by_ist_presentation(): void
@@ -83,69 +52,30 @@ class ManualPaymentManagementTest extends TestCase
         $this->assertSame('Asia/Kolkata', IndiaDateTime::timezone());
     }
 
-    public function test_invalid_status_and_method_are_rejected(): void
+    public static function activeCases(): array
     {
+        return [['online', 'payment_pending'], ['offline', 'approved'], ['online', 'draft_in_progress'], ['offline', 'ready_for_registration']];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('activeCases')]
+    public function test_legacy_confirmation_does_not_reprice_or_rewind_an_active_case(string $origin, string $stage): void
+    {
+        $case = $this->request(['request_origin' => $origin, 'status' => $stage, 'payment_status' => 'partial',
+            'file_number' => 'SC/2025/F000013', 'amount_due' => 500, 'amount_paid' => 75]);
+        $legacy = $case->payments()->create(['amount' => 75, 'payment_status' => 'received', 'payment_method' => 'upi',
+            'transaction_reference' => 'HISTORICAL-REF', 'received_at' => now()]);
+        $before = $legacy->fresh()->getRawOriginal();
         $admin = User::factory()->create();
-        $request = $this->request(['status' => 'approved', 'file_number' => 'SC/2026/F000001']);
-        $this->actingAs($admin)->post(route('admin.requests.payments.store', $request), $this->paymentPayload(['payment_status' => 'unknown']))->assertSessionHasErrors('payment_status');
-        $this->actingAs($admin)->post(route('admin.requests.payments.store', $request), $this->paymentPayload(['payment_method' => 'card']))->assertSessionHasErrors('payment_method');
-    }
-
-    public function test_cash_is_rejected_for_online_requests_and_hidden_in_admin_form(): void
-    {
-        $admin = User::factory()->create();
-        $request = $this->request(['status' => 'approved', 'file_number' => 'SC/2026/F000001', 'request_origin' => 'online']);
-        $this->actingAs($admin)->post(route('admin.requests.payments.store', $request), $this->paymentPayload(['payment_method' => 'cash']))->assertSessionHasErrors('payment_method');
-        $this->actingAs($admin)->get(route('admin.requests.show', $request))->assertOk()->assertSee('Online / Public')->assertDontSee('<option value="cash"', false)->assertDontSee('<option value="cheque"', false);
-    }
-
-    public function test_service_layer_also_rejects_cash_for_online_requests(): void
-    {
-        $request = $this->request(['status' => 'approved', 'file_number' => 'SC/2026/F000001', 'request_origin' => 'online']);
-
-        $this->expectException(ValidationException::class);
-        app(RequestWorkflowService::class)->recordPayment($request, $this->paymentPayload(['payment_method' => 'cash']), User::factory()->create());
-    }
-
-    public function test_cash_is_allowed_only_for_an_offline_request(): void
-    {
-        $admin = User::factory()->create();
-        $request = $this->request(['status' => 'approved', 'file_number' => 'SC/2026/F000001', 'request_origin' => 'offline']);
-        $this->createFrozenBilling($request, 500);
-        $this->actingAs($admin)->post(route('admin.requests.payments.store', $request), $this->paymentPayload(['payment_method' => 'cash']))->assertSessionHasNoErrors();
-        $this->assertDatabaseHas('request_payments', ['request_id' => $request->id, 'payment_method' => 'cash']);
-    }
-
-    public function test_public_tracking_exposes_only_safe_received_payment_information(): void
-    {
-        $admin = User::factory()->create(['name' => 'Private Admin']);
-        $request = $this->request(['status' => 'payment_received', 'file_number' => 'SC/2026/F000001', 'amount_due' => 1500, 'payment_status' => 'received']);
-        $request->payments()->create(['amount' => 1500, 'payment_status' => 'received', 'payment_method' => 'upi', 'transaction_reference' => 'SECRET-TXN-123', 'received_at' => '2026-08-01 12:00:00', 'received_by' => $admin->id, 'notes' => 'Private internal payment note.', 'customer_remark' => 'Your payment is confirmed.']);
-
-        $this->post(route('request.track.lookup'), ['reference_no' => $request->reference_no, 'mobile' => $request->mobile])->assertOk()
-            ->assertSee('1,500.00')->assertSee('Upi')->assertSee('01 Aug 2026')->assertSee('Your payment is confirmed.')
-            ->assertDontSee('SECRET-TXN-123')->assertDontSee('Private internal payment note.')->assertDontSee('Private Admin');
-    }
-
-    private function paymentPayload(array $attributes = []): array
-    {
-        return ['amount' => 500, 'payment_status' => 'received', 'payment_method' => 'upi', 'received_at' => '2026-08-01 11:00:00', ...$attributes];
-    }
-
-    private function createFrozenBilling(CustomerRequest $request, float $total): void
-    {
-        $request->billing()->create([
-            'total_original_professional_fee' => $total,
-            'discount_type' => 'none',
-            'discount_value' => 0,
-            'discount_amount' => 0,
-            'net_professional_fee' => $total,
-            'gst_rate' => 0,
-            'gst_amount' => 0,
-            'government_charges_total' => 0,
-            'grand_total' => $total,
-            'pricing_locked_at' => now(),
-        ]);
+        $this->actingAs($admin)->patch(route('admin.requests.payment-received', $case))->assertSessionHasNoErrors();
+        $this->assertSame($before, $case->payments()->sole()->getRawOriginal());
+        $case->refresh();
+        $this->assertSame('500.00', $case->amount_due);
+        $this->assertSame('75.00', $case->amount_paid);
+        $this->assertSame('SC/2025/F000013', $case->file_number);
+        $this->assertSame('received', $case->paymentState());
+        $this->assertSame(in_array($stage, ['payment_pending', 'approved']) ? 'awaiting_staff_assignment' : $stage, $case->status);
+        $this->assertSame($admin->id, $case->payment_received_by);
+        $this->assertTrue($case->canProceed());
     }
 
     private function request(array $attributes = []): CustomerRequest

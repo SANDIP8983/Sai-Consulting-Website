@@ -17,7 +17,6 @@ class ProcessingChecklistService
     public const RESOLVED = ['completed', 'not_required', 'cancelled'];
 
     public function __construct(
-        private readonly RequestBillingStateResolver $billingStateResolver,
         private readonly RequestAssignmentService $assignments,
         private readonly CustomerNotificationService $notifications,
     ) {}
@@ -25,7 +24,7 @@ class ProcessingChecklistService
     public function eligibility(CustomerRequest $request): array
     {
         $accepted = $request->requestServices()->where('status', 'approved')->with(['service', 'workScopes'])->get();
-        $requiresPayment = $accepted->contains(fn ($service) => (bool) ($service->service?->requires_payment_before_processing ?? true));
+        $requiresPayment = in_array($request->paymentState(), ['pending', 'received'], true);
         $reasons = [];
         if ($accepted->isEmpty()) {
             $reasons[] = 'At least one accepted service is required.';
@@ -39,8 +38,7 @@ class ProcessingChecklistService
         if ($accepted->isNotEmpty() && $accepted->contains(fn ($service) => ! $service->isAddOn() && $service->workScopes->isEmpty())) {
             $reasons[] = 'Every accepted base service must have selected included work-scope items.';
         }
-        $billingState = $this->billingStateResolver->resolve($request);
-        $paymentPending = $requiresPayment && ! in_array($billingState->paymentStatus, ['paid', 'not_required'], true);
+        $paymentPending = $request->paymentState() === 'pending';
         if ($paymentPending) {
             $reasons[] = 'Payment Pending: payment must be confirmed before processing can start.';
         }
@@ -93,7 +91,7 @@ class ProcessingChecklistService
         DB::transaction(function () use ($request, $attributes, $user): void {
             $locked = CustomerRequest::query()->lockForUpdate()->findOrFail($request->id);
             $this->assertProcessable($locked, $user);
-            $query = RequestServiceWorkScope::query()->whereHas('requestService', fn ($q) => $q->where('request_id', $locked->id)->where('status', 'approved'))->whereIn('id', $attributes['work_scope_ids']);
+            $query = RequestServiceWorkScope::query()->operational()->whereHas('requestService', fn ($q) => $q->where('request_id', $locked->id)->where('status', 'approved'))->whereIn('id', $attributes['work_scope_ids']);
             $items = $query->lockForUpdate()->get();
             if ($items->isEmpty()) {
                 throw ValidationException::withMessages(['work_scope_ids' => 'No eligible work items were selected for this request.']);
@@ -196,12 +194,12 @@ class ProcessingChecklistService
 
     private function scopes(CustomerRequest $request): Collection
     {
-        return RequestServiceWorkScope::query()->whereHas('requestService', fn ($q) => $q->where('request_id', $request->id)->where('status', 'approved'))->get();
+        return RequestServiceWorkScope::query()->operational()->whereHas('requestService', fn ($q) => $q->where('request_id', $request->id)->where('status', 'approved'))->get();
     }
 
     private function ownedScope(CustomerRequest $request, int $id): RequestServiceWorkScope
     {
-        return RequestServiceWorkScope::query()->whereKey($id)->whereHas('requestService', fn ($q) => $q->where('request_id', $request->id)->where('status', 'approved'))->lockForUpdate()->firstOrFail();
+        return RequestServiceWorkScope::query()->operational()->whereKey($id)->whereHas('requestService', fn ($q) => $q->where('request_id', $request->id)->where('status', 'approved'))->lockForUpdate()->firstOrFail();
     }
 
     private function apply(CustomerRequest $request, RequestServiceWorkScope $item, string $to, array $attributes, User $user, string $action): void

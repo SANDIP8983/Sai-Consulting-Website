@@ -9,8 +9,6 @@ use Illuminate\Validation\ValidationException;
 
 class RequestAssignmentService
 {
-    public function __construct(private readonly RequestBillingStateResolver $billingStateResolver) {}
-
     public function assign(CustomerRequest $request, User $assignee, User $actor): CustomerRequest
     {
         return DB::transaction(function () use ($request, $assignee, $actor): CustomerRequest {
@@ -76,6 +74,9 @@ class RequestAssignmentService
 
     public function assertCanProcess(CustomerRequest $request, User $user): void
     {
+        if (! $request->canProceed()) {
+            throw ValidationException::withMessages(['case' => 'Approval and any required payment must be complete.']);
+        }
         if (! $this->hasValidAssignment($request)) {
             throw ValidationException::withMessages(['assignment' => 'Assign this request to an active Admin or Staff user before processing can begin.']);
         }
@@ -86,8 +87,6 @@ class RequestAssignmentService
 
     public function paymentConditionsSatisfied(CustomerRequest $request): bool
     {
-        $status = $this->billingStateResolver->resolve($request)->paymentStatus;
-
-        return in_array($status, ['paid', 'not_required'], true);
+        return $request->canProceed();
     }
 }

@@ -200,7 +200,7 @@ class PublicCustomerRequestWorkflowTest extends TestCase
             ->assertSee($request->reference_no)
             ->assertSee('Title Search')
             ->assertSee('Under Review')
-            ->assertSee('Billing Pending Approval')
+            ->assertDontSee('Billing Pending Approval')->assertDontSee('Payment Pending')
             ->assertSee('Public update.')
             ->assertSee('SC/2026/F000001')
             ->assertDontSee('Private internal note.')

@@ -21,10 +21,10 @@ class MultipleServicesPerRequestTest extends TestCase
 
         $this->assertCount(2, $request->requestServices);
         $this->assertSame($first->id, $request->service_id);
-        $this->assertSame('3710.00', $request->amount_due);
+        $this->assertSame('0.00', $request->fresh()->amount_due);
         $snapshot = $request->requestServices->firstWhere('service_id', $first->id);
-        $this->assertSame('1000.00', $snapshot->professional_fee);
-        $this->assertSame('18.00', $snapshot->gst_rate);
+        $this->assertSame('0.00', $snapshot->professional_fee);
+        $this->assertSame('0.00', $snapshot->gst_rate);
         $this->assertSame('0.00', $snapshot->government_charges);
         $this->assertSame('Record', $snapshot->required_documents_snapshot[0]['name_en']);
     }

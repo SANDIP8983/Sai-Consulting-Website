@@ -19,7 +19,7 @@ return [
     ],
     'labels' => ['super_admin' => 'Super Admin', 'admin' => 'Admin', 'staff' => 'Staff'],
     'user_reference_columns' => [
-        'requests' => ['fee_updated_by', 'case_approved_by', 'closed_by', 'assigned_user_id', 'assigned_by'],
+        'requests' => ['fee_updated_by', 'payment_received_by', 'case_approved_by', 'closed_by', 'assigned_user_id', 'assigned_by'],
         'request_documents' => ['verified_by'],
         'request_final_documents' => ['uploaded_by'],
         'request_final_document_deliveries' => ['initiated_by'],

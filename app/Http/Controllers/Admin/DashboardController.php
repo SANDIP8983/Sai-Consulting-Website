@@ -18,7 +18,7 @@ class DashboardController extends Controller
         $operationalSummary = CustomerRequest::query()->selectRaw(
             "SUM(CASE WHEN DATE(created_at) = ? THEN 1 ELSE 0 END) as today_requests,
              SUM(CASE WHEN status IN ('received','under_review','need_documents') THEN 1 ELSE 0 END) as pending_approval,
-             SUM(CASE WHEN payment_status = 'pending' THEN 1 ELSE 0 END) as pending_payment,
+             SUM(CASE WHEN status = 'payment_pending' THEN 1 ELSE 0 END) as pending_payment,
              SUM(CASE WHEN status IN ('approved','payment_received','in_progress','draft_in_progress','ready_for_verification','customer_approved','ready_for_registration') THEN 1 ELSE 0 END) as in_progress,
              SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END) as ready_for_dispatch,
              SUM(CASE WHEN status = 'completed' AND DATE(completed_at) = ? THEN 1 ELSE 0 END) as completed_today,

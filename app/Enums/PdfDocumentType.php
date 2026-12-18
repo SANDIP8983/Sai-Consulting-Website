@@ -30,7 +30,7 @@ enum PdfDocumentType: string
     {
         return match ($this) {
             self::RequestAcknowledgement => true,
-            self::PaymentSummary => $request->billing()->exists()
+            self::PaymentSummary => $request->payment_required !== null || $request->billing()->exists()
                 || $request->requestServices()->whereNotNull('pricing_locked_at')->exists(),
             self::CaseSummary => $request->completed_at !== null
                 || in_array($request->status, ['completed', 'dispatched', 'delivered', 'closed', 'archived'], true),

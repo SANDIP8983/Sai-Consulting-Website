@@ -18,9 +18,11 @@ class ProcessingWorkChecklistTest extends TestCase
     public function test_processing_requires_approved_planning_file_and_payment_when_configured(): void
     {
         [$admin,$request,$service,$scope] = $this->planned(true, false);
+        $request->service->update(['requires_payment_before_processing' => false]);
+        $request->update(['payment_required' => true]);
         $this->actingAs($admin)->patch(route('admin.requests.processing.work-items.update', [$request, $scope]), ['status' => 'in_progress'])->assertSessionHasErrors('case');
-        $request->billing()->create(['total_original_professional_fee' => 1000, 'discount_type' => 'none', 'discount_value' => 0, 'discount_amount' => 0, 'net_professional_fee' => 1000, 'gst_rate' => 0, 'gst_amount' => 0, 'government_charges_total' => 0, 'grand_total' => 1000, 'pricing_locked_at' => now()]);
-        $request->payments()->create(['amount' => 1000, 'payment_status' => 'received', 'payment_method' => 'upi', 'received_at' => now()]);
+        $this->assertSame('pending', $scope->fresh()->status);
+        $this->patch(route('admin.requests.payment-received', $request))->assertSessionHasNoErrors();
         $this->actingAs($admin)->patch(route('admin.requests.processing.work-items.update', [$request, $scope]), ['status' => 'in_progress'])->assertSessionHasNoErrors();
         $this->assertSame('in_progress', $request->fresh()->status);
     }

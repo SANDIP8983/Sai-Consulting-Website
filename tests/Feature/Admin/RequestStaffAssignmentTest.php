@@ -134,9 +134,9 @@ class RequestStaffAssignmentTest extends TestCase
         $staff = User::factory()->create(['role' => 'staff']);
 
         $this->actingAs($admin)->patch(route('admin.requests.case-planning.save', $request), ['services' => [$selected->id => ['decision' => 'approved', 'work_scope_ids' => [$work->id]]]])->assertSessionHasNoErrors();
-        $this->actingAs($admin)->patch(route('admin.requests.billing.finalize', $request), ['discount_type' => 'none', 'discount_value' => 0, 'gst_rate' => 18, 'government_charges' => []])->assertSessionHasNoErrors();
+        $this->actingAs($admin)->patch(route('admin.requests.approve', $request), ['payment_required' => true])->assertSessionHasNoErrors();
         $this->assertSame('payment_pending', $request->fresh()->status);
-        $this->actingAs($admin)->post(route('admin.requests.payments.store', $request), ['amount' => 1180, 'payment_status' => 'received', 'payment_method' => 'upi', 'received_at' => now()->format('Y-m-d H:i:s')])->assertSessionHasNoErrors();
+        $this->actingAs($admin)->patch(route('admin.requests.payment-received', $request))->assertSessionHasNoErrors();
         $this->assertSame('awaiting_staff_assignment', $request->fresh()->status);
 
         $this->actingAs($admin)->put(route('admin.requests.assignment.update', $request), ['assigned_user_id' => $staff->id])->assertSessionHasNoErrors();

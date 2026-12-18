@@ -136,8 +136,8 @@ class CustomerNotificationSystemTest extends TestCase
     {
         Queue::fake();
         config(['msg91-whatsapp.enabled' => true]);
-        Setting::query()->create(['setting_key' => 'notifications.payment_received_awaiting_assignment.whatsapp', 'setting_value' => '1', 'value_type' => 'boolean', 'setting_group' => 'customer_notifications', 'is_public' => false]);
-        $event = app(CustomerNotificationService::class)->record($this->request(), NotificationMilestone::PaymentReceived);
+        Setting::query()->create(['setting_key' => 'notifications.completed.whatsapp', 'setting_value' => '1', 'value_type' => 'boolean', 'setting_group' => 'customer_notifications', 'is_public' => false]);
+        $event = app(CustomerNotificationService::class)->record($this->request(), NotificationMilestone::Completed);
         $delivery = $event->deliveries->firstWhere('channel', 'whatsapp');
         (new SendCustomerNotificationJob($delivery->id))->handle(app(CustomerNotificationService::class), app(CustomerMessageFactory::class), app(DisabledWhatsAppChannel::class));
         $this->assertDatabaseHas('customer_notification_deliveries', ['id' => $delivery->id, 'status' => 'skipped', 'provider' => 'disabled', 'failure_category' => 'provider_not_configured']);

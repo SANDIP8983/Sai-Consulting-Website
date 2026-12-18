@@ -7,7 +7,7 @@
         </div>
         <div class="row g-4 mt-3">
             @forelse($homepage['services'] as $index => $service)
-                <div class="col-md-6 col-lg-4 d-flex"><x-public-service-card :service="$service" :number="$index + 1" compact :show-fee="false" :show-description="false" :show-processing-time="false" gujarati-actions /></div>
+                <div class="col-md-6 col-lg-4 d-flex"><x-public-service-card :service="$service" :number="$index + 1" compact :show-description="false" :show-processing-time="false" gujarati-actions /></div>
             @empty
                 <div class="col-12"><div class="empty-services premium-card text-center"><x-public-icon name="document" size="34" /><h3>Services will be available shortly.</h3></div></div>
             @endforelse

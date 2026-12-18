@@ -5,7 +5,7 @@ namespace Tests\Feature\Admin;
 use App\Models\CustomerRequest;
 use App\Models\Service;
 use App\Models\User;
-use App\Services\RequestBillingStateResolver;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -13,281 +13,132 @@ class ApprovalPaymentFinalizationTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_fixed_request_discount_gst_and_government_charges_are_calculated_at_bill_level(): void
+    public static function decisions(): array
+    {
+        return [
+            'required' => [true, 'payment_pending', 'pending'],
+            'not required' => [false, 'awaiting_staff_assignment', 'not_required'],
+        ];
+    }
+
+    #[DataProvider('decisions')]
+    public function test_decision_is_explicit_and_independent_of_stored_fees(bool $required, string $status, string $payment): void
     {
         [$request, $items] = $this->requestWithServices();
         $admin = User::factory()->create();
         $this->approveAll($admin, $request, $items);
-        $this->actingAs($admin)->patch(route('admin.requests.billing.finalize', $request), $this->billingPayload(['discount_type' => 'fixed', 'discount_value' => 300]))->assertSessionHasNoErrors();
-
-        $billing = $request->fresh()->billing;
-        $this->assertSame(3000.0, (float) $billing->total_original_professional_fee);
-        $this->assertSame(300.0, (float) $billing->discount_amount);
-        $this->assertSame(2700.0, (float) $billing->net_professional_fee);
-        $this->assertSame(486.0, (float) $billing->gst_amount);
-        $this->assertSame(300.0, (float) $billing->government_charges_total);
-        $this->assertSame(3486.0, (float) $billing->grand_total);
-        $this->assertSame(3486.0, (float) $request->fresh()->amount_due);
-        $this->assertSame(1000.0, (float) $items[0]->fresh()->professional_fee);
-        $this->assertSame('payment_pending', $request->fresh()->status);
-        $this->assertNotNull($request->fresh()->file_number);
+        $url = route('admin.requests.approve', $request);
+        $this->get(route('admin.requests.show', $request))->assertOk()->assertSee('Payment Required')
+            ->assertDontSee('Professional Fee')->assertDontSee('GST Rate')->assertDontSee('Grand Total');
+        $this->patch($url)->assertSessionHasErrors('payment_required');
+        $this->patch($url, ['payment_required' => 'maybe'])->assertSessionHasErrors('payment_required');
+        $this->assertNull($request->fresh()->file_number);
+        $this->patch($url, ['payment_required' => (int) $required, ...$this->billingPayload()])->assertSessionHasNoErrors();
+        $case = $request->fresh();
+        $this->assertSame($request->reference_no, $case->reference_no);
+        $this->assertMatchesRegularExpression('~^SC/\d{4}/F\d{6}$~', $case->file_number);
+        $this->assertSame($admin->id, $case->case_approved_by);
+        $this->assertNotNull($case->case_approved_at);
+        $this->assertSame($required, $case->payment_required);
+        $this->assertSame($status, $case->status);
+        $this->assertSame($payment, $case->payment_status);
+        $this->assertSame(! $required, $case->canProceed());
+        $this->assertNull($case->billing);
+        $this->assertSame('0.00', $case->amount_due);
+        $this->assertSame('1000.00', $items[0]->fresh()->professional_fee);
+        $this->assertSame('2000.00', $items[1]->fresh()->professional_fee);
+        $this->patch($url, ['payment_required' => ! $required])->assertSessionHasErrors('payment_required');
+        $this->assertSame($case->file_number, $case->fresh()->file_number);
+        $this->assertSame($required, $case->fresh()->payment_required);
+        $this->patch(route('admin.requests.services.decision', [$case, $items[0]]), ['decision' => 'rejected', 'decision_notes' => 'test'])->assertSessionHasErrors();
+        $this->assertSame('approved', $items[0]->fresh()->status);
     }
 
-    public function test_percentage_and_zero_discounts_are_supported(): void
+    public function test_unresolved_services_and_generic_transitions_cannot_bypass_approval(): void
     {
         [$request, $items] = $this->requestWithServices();
         $admin = User::factory()->create();
-        $this->approveAll($admin, $request, $items);
-        $this->actingAs($admin)->patch(route('admin.requests.billing.finalize', $request), $this->billingPayload())->assertSessionHasNoErrors();
-        $this->assertSame(300.0, (float) $request->fresh()->billing->discount_amount);
-        $this->actingAs($admin)->patch(route('admin.requests.billing.unlock', $request), ['unlock_reason' => 'Approved correction'])->assertSessionHasNoErrors();
-        $this->actingAs($admin)->patch(route('admin.requests.billing.finalize', $request), $this->billingPayload(['discount_type' => 'none', 'discount_value' => 0, 'discount_reason' => null]))->assertSessionHasNoErrors();
-        $this->assertSame(0.0, (float) $request->fresh()->billing->discount_amount);
+        $this->approveAll($admin, $request, [$items[0]]);
+        $this->patch(route('admin.requests.approve', $request), ['payment_required' => 0])->assertSessionHasErrors('services');
+        $this->patch(route('admin.requests.transition', $request), ['status' => 'approved'])->assertSessionHasErrors('status');
+        $this->assertNull($request->fresh()->file_number);
+        $this->assertFalse($request->fresh()->canProceed());
     }
 
-    public function test_excessive_discounts_are_rejected_server_side(): void
+    public static function blockedTransitions(): array
     {
-        [$request, $items] = $this->requestWithServices();
+        return array_map(fn ($status) => [$status], ['approved', 'payment_received', 'awaiting_staff_assignment',
+            'in_progress', 'draft_in_progress', 'ready_for_registration', 'completed', 'dispatched']);
+    }
+
+    #[DataProvider('blockedTransitions')]
+    public function test_pending_cannot_be_cleared_using_the_generic_status_action(string $status): void
+    {
+        [$case, $items] = $this->requestWithServices();
         $admin = User::factory()->create();
-        $this->approveAll($admin, $request, $items);
-        $this->actingAs($admin)->patch(route('admin.requests.billing.finalize', $request), $this->billingPayload(['discount_type' => 'fixed', 'discount_value' => 3001]))->assertSessionHasErrors('discount_value');
-        $this->actingAs($admin)->patch(route('admin.requests.billing.finalize', $request), $this->billingPayload(['discount_value' => 101]))->assertSessionHasErrors('discount_value');
-        $this->assertDatabaseCount('request_billings', 0);
+        $this->approveAll($admin, $case, $items);
+        $this->patch(route('admin.requests.approve', $case), ['payment_required' => 1])->assertSessionHasNoErrors();
+        $this->patch(route('admin.requests.transition', $case), compact('status'))->assertSessionHasErrors('status');
+        $this->assertSame('payment_pending', $case->fresh()->status);
+        $this->assertNull($case->fresh()->payment_received_at);
+        $this->assertFalse($case->fresh()->canProceed());
     }
 
-    public function test_pricing_freeze_requires_explicit_audited_unlock_and_payment_relocks_it(): void
+    #[DataProvider('decisions')]
+    public function test_assignment_and_confirmation_follow_the_admin_decision(bool $required, string $status, string $payment): void
     {
-        [$request, $items] = $this->requestWithServices();
+        [$case, $items] = $this->requestWithServices();
         $admin = User::factory()->create();
-        $this->approveAll($admin, $request, $items);
-        $this->actingAs($admin)->patch(route('admin.requests.billing.finalize', $request), $this->billingPayload())->assertSessionHasNoErrors();
-        $this->actingAs($admin)->patch(route('admin.requests.billing.finalize', $request), $this->billingPayload(['discount_value' => 20]))->assertSessionHasErrors('pricing');
-        $this->actingAs($admin)->patch(route('admin.requests.billing.unlock', $request), ['unlock_reason' => 'Management correction approved'])->assertSessionHasNoErrors();
-        $this->actingAs($admin)->post(route('admin.requests.payments.store', $request), ['amount' => 3486, 'payment_status' => 'received', 'payment_method' => 'upi', 'received_at' => now()->format('Y-m-d H:i:s')])->assertSessionHasErrors('payment');
-        $this->actingAs($admin)->patch(route('admin.requests.billing.finalize', $request), $this->billingPayload())->assertSessionHasNoErrors();
-        $this->actingAs($admin)->post(route('admin.requests.payments.store', $request), ['amount' => 3486, 'payment_status' => 'received', 'payment_method' => 'upi', 'received_at' => now()->format('Y-m-d H:i:s')])->assertSessionHasNoErrors();
-        $this->assertTrue($request->fresh()->billing->isLocked());
-        $this->assertDatabaseHas('request_billing_histories', ['request_id' => $request->id, 'action' => 'unlocked', 'reason' => 'Management correction approved']);
-    }
-
-    public function test_customer_tracking_uses_request_summary_without_private_metadata(): void
-    {
-        [$request, $items] = $this->requestWithServices();
-        $admin = User::factory()->create();
-        $this->approveAll($admin, $request, $items);
-        $this->actingAs($admin)->patch(route('admin.requests.billing.finalize', $request), $this->billingPayload(['internal_note' => 'Private negotiation note']))->assertSessionHasNoErrors();
-        $this->post(route('request.track.lookup'), ['reference_no' => $request->reference_no, 'mobile' => $request->mobile])->assertOk()->assertSee('Payment Summary')->assertSee('Total Professional Fee')->assertSee('GST')->assertSee('Stamp Duty')->assertSee('Grand Total')->assertDontSee('Regular Customer')->assertDontSee('Private negotiation note')->assertDontSee($admin->name);
-    }
-
-    public function test_legacy_frozen_totals_remain_unchanged_and_render_without_new_billing(): void
-    {
-        $service = $this->service('Legacy', 1000);
-        $request = CustomerRequest::query()->create(['reference_no' => 'SC/2026/999901', 'service_id' => $service->id, 'name' => 'Legacy Customer', 'mobile' => '9999999999', 'status' => 'payment_received', 'payment_status' => 'received', 'amount_due' => 1234, 'amount_paid' => 1234]);
-        $request->requestServices()->create(['service_id' => $service->id, 'professional_fee' => 1000, 'net_professional_fee' => 900, 'gst_rate' => 18, 'gst_amount' => 162, 'government_charges' => 172, 'government_charges_snapshot' => [['name' => 'Legacy Charge', 'amount' => 172]], 'final_total' => 1234, 'pricing_locked_at' => now(), 'status' => 'approved']);
-        $this->assertNull($request->fresh()->billing);
-        $this->assertSame(1234.0, (float) $request->fresh()->amount_due);
-        $this->post(route('request.track.lookup'), ['reference_no' => $request->reference_no, 'mobile' => $request->mobile])->assertOk()->assertSee('Payment Summary')->assertSee('1,234.00');
-    }
-
-    public function test_historical_paid_saved_billing_is_legacy_locked_without_backfill(): void
-    {
-        $service = $this->service('Historical Saved Billing', 3500);
-        $request = CustomerRequest::query()->create(['reference_no' => 'SC/2026/999904', 'file_number' => 'SC/2026/F999904', 'service_id' => $service->id, 'name' => 'Historical Paid Customer', 'mobile' => '9999999999', 'status' => 'completed', 'payment_status' => 'received', 'amount_due' => 4130, 'amount_paid' => 4330]);
-        $request->requestServices()->create(['service_id' => $service->id, 'professional_fee' => 3500, 'original_professional_fee' => 3500, 'gst_rate' => 18, 'status' => 'approved']);
-        $billing = $request->billing()->create(['total_original_professional_fee' => 3500, 'discount_type' => 'none', 'discount_value' => 0, 'discount_amount' => 0, 'net_professional_fee' => 3500, 'gst_rate' => 18, 'gst_amount' => 630, 'government_charges_total' => 0, 'grand_total' => 4130]);
-        $billing->history()->create(['request_id' => $request->id, 'changed_by' => null, 'action' => 'saved', 'pricing_snapshot' => ['grand_total' => 4130]]);
-        $request->payments()->create(['amount' => 4130, 'payment_status' => 'received', 'payment_method' => 'upi', 'received_at' => now()]);
-        $request->payments()->create(['amount' => 200, 'payment_status' => 'received', 'payment_method' => 'upi', 'received_at' => now()]);
-
-        $state = app(RequestBillingStateResolver::class)->resolve($request->fresh());
-
-        $this->assertSame('legacy_paid', $state->lifecycle);
-        $this->assertTrue($state->legacy);
-        $this->assertTrue($state->pricingLocked);
-        $this->assertSame('paid', $state->paymentStatus);
-        $this->assertSame(4330.0, $state->confirmedPaidAmount);
-        $this->assertNull($billing->fresh()->pricing_locked_at);
-        $this->assertDatabaseHas('request_billing_histories', ['request_id' => $request->id, 'action' => 'saved']);
-    }
-
-    public function test_current_unfrozen_billing_cannot_accept_payment_or_masquerade_as_legacy(): void
-    {
-        $service = $this->service('Current Unfrozen Billing', 3500);
-        $request = CustomerRequest::query()->create(['reference_no' => 'SC/2026/999905', 'file_number' => 'SC/2026/F999905', 'service_id' => $service->id, 'name' => 'Current Customer', 'mobile' => '9999999999', 'status' => 'payment_pending', 'payment_status' => 'pending', 'amount_due' => 4130, 'amount_paid' => 0]);
-        $request->requestServices()->create(['service_id' => $service->id, 'professional_fee' => 3500, 'original_professional_fee' => 3500, 'gst_rate' => 18, 'status' => 'approved']);
-        $billing = $request->billing()->create(['total_original_professional_fee' => 3500, 'discount_type' => 'none', 'discount_value' => 0, 'discount_amount' => 0, 'net_professional_fee' => 3500, 'gst_rate' => 18, 'gst_amount' => 630, 'government_charges_total' => 0, 'grand_total' => 4130]);
-        $billing->history()->create(['request_id' => $request->id, 'changed_by' => null, 'action' => 'frozen', 'pricing_snapshot' => ['grand_total' => 4130]]);
-
-        $state = app(RequestBillingStateResolver::class)->resolve($request->fresh());
-        $this->assertFalse($state->legacy);
-        $this->assertFalse($state->pricingLocked);
-        $this->actingAs(User::factory()->create())->post(route('admin.requests.payments.store', $request), ['amount' => 4130, 'payment_status' => 'received', 'payment_method' => 'upi', 'received_at' => now()->format('Y-m-d H:i:s')])->assertSessionHasErrors('payment');
-        $this->assertDatabaseCount('request_payments', 0);
-    }
-
-    public function test_late_full_payment_relocks_current_billing_without_rewinding_processing_status(): void
-    {
-        [$request, $items] = $this->requestWithServices();
-        $admin = User::factory()->create();
-        $this->approveAll($admin, $request, $items);
-        $this->actingAs($admin)->patch(route('admin.requests.billing.finalize', $request), $this->billingPayload())->assertSessionHasNoErrors();
-        $request->update(['status' => 'draft_in_progress']);
-        $this->actingAs($admin)->post(route('admin.requests.payments.store', $request), ['amount' => 3486, 'payment_status' => 'received', 'payment_method' => 'upi', 'received_at' => now()->format('Y-m-d H:i:s')])->assertSessionHasNoErrors();
-
-        $this->assertSame('draft_in_progress', $request->fresh()->status);
-        $this->assertTrue($request->fresh()->billing->isLocked());
-        $this->assertNotNull($items[0]->fresh()->pricing_locked_at);
-    }
-
-    public function test_original_service_snapshot_fee_is_used_when_legacy_professional_fee_is_zero(): void
-    {
-        $service = $this->service('Snapshot Fee Service', 3500);
-        $request = CustomerRequest::query()->create(['reference_no' => 'SC/2026/999902', 'service_id' => $service->id, 'name' => 'Snapshot Customer', 'mobile' => '9999999999', 'status' => 'under_review', 'payment_status' => 'not_required', 'amount_due' => 0, 'last_status_changed_at' => now()]);
-        $request->requestServices()->create(['service_id' => $service->id, 'service_name_en_snapshot' => $service->name_en, 'professional_fee' => 0, 'original_professional_fee' => 3500, 'gst_rate' => 18, 'status' => 'approved']);
-        $admin = User::factory()->create();
-
-        $this->actingAs($admin)->patch(route('admin.requests.billing.finalize', $request), $this->billingPayload())->assertSessionHasNoErrors();
-
-        $billing = $request->fresh()->billing;
-        $this->assertSame(3500.0, (float) $billing->total_original_professional_fee);
-        $this->assertSame(350.0, (float) $billing->discount_amount);
-        $this->assertSame(3150.0, (float) $billing->net_professional_fee);
-        $this->assertSame(567.0, (float) $billing->gst_amount);
-        $this->assertSame(300.0, (float) $billing->government_charges_total);
-        $this->assertSame(4017.0, (float) $billing->grand_total);
-        $this->assertSame(4017.0, (float) $request->fresh()->amount_due);
-        $this->assertTrue($billing->isLocked());
-    }
-
-    public function test_payment_uses_billing_snapshot_and_rejects_zero_grand_total_for_a_paid_service(): void
-    {
-        $service = $this->service('Zero Billing Guard', 3500);
-        $request = CustomerRequest::query()->create(['reference_no' => 'SC/2026/999903', 'file_number' => 'SC/2026/F999903', 'service_id' => $service->id, 'name' => 'Guard Customer', 'mobile' => '9999999999', 'status' => 'payment_pending', 'payment_status' => 'pending', 'amount_due' => 999, 'last_status_changed_at' => now()]);
-        $request->requestServices()->create(['service_id' => $service->id, 'professional_fee' => 0, 'original_professional_fee' => 3500, 'gst_rate' => 18, 'status' => 'approved']);
-        $request->billing()->create(['total_original_professional_fee' => 0, 'discount_type' => 'none', 'discount_value' => 0, 'discount_amount' => 0, 'net_professional_fee' => 0, 'gst_rate' => 18, 'gst_amount' => 0, 'government_charges_total' => 0, 'grand_total' => 0, 'pricing_locked_at' => now()]);
-        $admin = User::factory()->create();
-        $message = 'Payment cannot be recorded because the frozen billing Grand Total is zero while an accepted service has a professional fee. Approve and freeze the request billing again.';
-
-        $this->actingAs($admin)->get(route('admin.requests.show', $request))->assertOk()->assertSee($message)->assertDontSee('Save Payment Record');
-        $this->actingAs($admin)->post(route('admin.requests.payments.store', $request), ['amount' => 500, 'payment_status' => 'received', 'payment_method' => 'upi', 'received_at' => now()->format('Y-m-d H:i:s')])->assertSessionHasErrors(['payment' => $message]);
-
-        $this->assertDatabaseCount('request_payments', 0);
-        $this->assertSame('999.00', $request->fresh()->amount_due);
-    }
-
-    public function test_partial_payment_stays_pending_and_overpayment_is_rejected(): void
-    {
-        [$request, $items] = $this->requestWithServices();
-        $admin = User::factory()->create();
-        $this->approveAll($admin, $request, $items);
-        $this->actingAs($admin)->patch(route('admin.requests.billing.finalize', $request), $this->billingPayload())->assertSessionHasNoErrors();
-
-        $payment = ['payment_status' => 'received', 'payment_method' => 'upi', 'received_at' => now()->format('Y-m-d H:i:s')];
-        $this->actingAs($admin)->post(route('admin.requests.payments.store', $request), [...$payment, 'amount' => 1000])->assertSessionHasNoErrors();
-        $this->assertSame('partial', $request->fresh()->payment_status);
-        $this->assertSame('payment_pending', $request->fresh()->status);
-        $this->assertTrue($request->fresh()->billing->isLocked());
-
-        $this->actingAs($admin)->post(route('admin.requests.payments.store', $request), [...$payment, 'amount' => 2486.01])->assertSessionHasErrors('amount');
-        $this->assertDatabaseCount('request_payments', 1);
-
-        $this->actingAs($admin)->post(route('admin.requests.payments.store', $request), [...$payment, 'amount' => 2486])->assertSessionHasNoErrors();
-        $this->assertSame('received', $request->fresh()->payment_status);
-        $this->assertSame('awaiting_staff_assignment', $request->fresh()->status);
-        $this->assertDatabaseHas('request_status_histories', ['request_id' => $request->id, 'to_status' => 'payment_received', 'remarks' => 'Payment received.']);
-        $this->post(route('request.track.lookup'), ['reference_no' => $request->reference_no, 'mobile' => $request->mobile])->assertOk()
-            ->assertSee('Payment Received')->assertSee('ચુકવણી મળી')->assertSee('Awaiting Staff Assignment')->assertSee('સ્ટાફ ફાળવણી બાકી');
-        $this->assertTrue($request->fresh()->billing->isLocked());
-    }
-
-    public function test_tracking_derives_pending_and_paid_from_frozen_billing_and_payment_history(): void
-    {
-        [$request, $items] = $this->requestWithServices();
-        $admin = User::factory()->create();
-        $this->approveAll($admin, $request, $items);
-        $this->actingAs($admin)->patch(route('admin.requests.billing.finalize', $request), $this->billingPayload())->assertSessionHasNoErrors();
-
-        $request->update(['payment_status' => 'not_required']);
-        $this->post(route('request.track.lookup'), ['reference_no' => $request->reference_no, 'mobile' => $request->mobile])
-            ->assertOk()->assertSee('Payment Pending')->assertDontSee('Not Required');
-
-        $this->actingAs($admin)->post(route('admin.requests.payments.store', $request), ['amount' => 3486, 'payment_status' => 'received', 'payment_method' => 'upi', 'received_at' => now()->format('Y-m-d H:i:s')])->assertSessionHasNoErrors();
-        $this->post(route('request.track.lookup'), ['reference_no' => $request->reference_no, 'mobile' => $request->mobile])
-            ->assertOk()->assertSee('ચુકવણી · Payment Status')->assertSee('<em>Paid</em>', false);
-    }
-
-    public function test_request_approval_does_not_fake_frozen_billing_and_service_acceptance_is_explicit(): void
-    {
-        $service = $this->service('Browser Verification Service', 3500);
-        $request = CustomerRequest::query()->create(['reference_no' => 'SC/2026/777001', 'service_id' => $service->id, 'name' => 'Browser Customer', 'mobile' => '9999999999', 'status' => 'under_review', 'payment_status' => 'not_required', 'amount_due' => 4130, 'last_status_changed_at' => now()]);
-        $item = $request->requestServices()->create(['service_id' => $service->id, 'service_name_en_snapshot' => $service->name_en, 'professional_fee' => 3500, 'original_professional_fee' => 3500, 'gst_rate' => 18, 'status' => 'received']);
-        $admin = User::factory()->create();
-
-        $this->actingAs($admin)->patch(route('admin.requests.transition', $request), ['status' => 'approved'])->assertSessionHasNoErrors();
-        $this->actingAs($admin)->get(route('admin.requests.show', $request))->assertOk()
-            ->assertSee('Billing not frozen.')->assertSee('Service decision required.')
-            ->assertSee('Billing Pending')->assertDontSee('Grand Total</small><strong>₹4,130.00', false);
-        $this->actingAs($admin)->patch(route('admin.requests.billing.finalize', $request), ['discount_type' => 'none', 'discount_value' => 0, 'gst_rate' => 18])->assertSessionHasErrors('pricing');
-
-        $this->actingAs($admin)->patch(route('admin.requests.services.decision', [$request, $item]), ['decision' => 'approved'])->assertSessionHasNoErrors();
-        $this->actingAs($admin)->patch(route('admin.requests.billing.finalize', $request), ['discount_type' => 'none', 'discount_value' => 0, 'gst_rate' => 18])->assertSessionHasNoErrors();
-
-        $billing = $request->fresh()->billing;
-        $this->assertSame(3500.0, (float) $billing->total_original_professional_fee);
-        $this->assertSame(630.0, (float) $billing->gst_amount);
-        $this->assertSame(4130.0, (float) $billing->grand_total);
-        $this->assertTrue($billing->isLocked());
-        $this->post(route('request.track.lookup'), ['reference_no' => $request->reference_no, 'mobile' => $request->mobile])->assertOk()->assertSee('Payment Pending');
-    }
-
-    public function test_one_two_and_three_approved_services_are_aggregated_and_payable_once(): void
-    {
-        $admin = User::factory()->create();
-        foreach ([1, 2, 3] as $count) {
-            $services = collect(range(1, $count))->map(fn ($index) => $this->service("Aggregate {$count}-{$index}", $index * 1000));
-            $request = CustomerRequest::query()->create(['reference_no' => "SC/2026/AGG{$count}", 'service_id' => $services->first()->id, 'name' => 'Aggregate Customer', 'mobile' => '9999999999', 'status' => 'received', 'payment_status' => 'not_required']);
-            $items = $services->map(fn ($service) => $request->requestServices()->create(['service_id' => $service->id, 'service_name_en_snapshot' => $service->name_en, 'professional_fee' => $service->service_fee, 'gst_rate' => 18, 'status' => 'under_review']))->all();
-            $this->approveAll($admin, $request, $items);
-
-            $this->actingAs($admin)->patch(route('admin.requests.billing.finalize', $request), $this->billingPayload(['discount_type' => 'none', 'discount_value' => 0, 'discount_reason' => null, 'government_charges' => []]))->assertSessionHasNoErrors();
-            $expectedProfessional = (float) $services->sum('service_fee');
-            $expectedTotal = round($expectedProfessional * 1.18, 2);
-            $this->assertSame('payment_pending', $request->fresh()->status);
-            $this->assertSame($expectedProfessional, (float) $request->fresh()->billing->net_professional_fee);
-            $this->assertSame(round($expectedProfessional * .18, 2), (float) $request->fresh()->billing->gst_amount);
-            $this->assertSame($expectedTotal, (float) $request->fresh()->billing->grand_total);
-            $this->actingAs($admin)->get(route('admin.requests.show', $request))->assertOk()->assertSee('Save Payment Record');
-
-            $payment = ['amount' => $expectedTotal, 'payment_status' => 'received', 'payment_method' => 'upi', 'received_at' => now()->format('Y-m-d H:i:s')];
-            $this->actingAs($admin)->post(route('admin.requests.payments.store', $request), $payment)->assertSessionHasNoErrors();
-            $this->assertSame('awaiting_staff_assignment', $request->fresh()->status);
-            $this->assertSame(1, $request->payments()->count());
-            $this->actingAs($admin)->post(route('admin.requests.payments.store', $request), $payment)->assertSessionHasErrors('amount');
-            $this->assertSame(1, $request->payments()->count());
+        $staff = User::factory()->create(['role' => 'staff']);
+        $this->approveAll($admin, $case, $items);
+        $this->patch(route('admin.requests.approve', $case), ['payment_required' => $required])->assertSessionHasNoErrors();
+        $file = $case->fresh()->file_number;
+        $assign = route('admin.requests.assignment.update', $case);
+        $payload = ['assigned_user_id' => $staff->id];
+        $confirm = route('admin.requests.payment-received', $case);
+        if ($required) {
+            $this->put($assign, $payload)->assertSessionHasErrors('assigned_user_id');
+            $this->assertNull($case->fresh()->assigned_user_id);
+            $this->get(route('admin.requests.show', $case))->assertSee('Mark Payment Received')
+                ->assertDontSee('name="amount"', false)->assertDontSee('transaction_reference');
+            $this->patch($confirm)->assertSessionHasNoErrors();
+            $this->assertNotNull($case->fresh()->payment_received_at);
+            $this->assertSame($admin->id, $case->fresh()->payment_received_by);
+            $this->assertSame('received', $case->fresh()->payment_status);
+        } else {
+            $this->assertNull($case->fresh()->payment_received_by);
         }
+        $this->patch($confirm)->assertSessionHasErrors('payment');
+        $this->assertSame((int) $required, $case->statusHistory()->where('to_status', 'payment_received')->count());
+        $this->assertSame('awaiting_staff_assignment', $case->fresh()->status);
+        $this->assertSame($file, $case->fresh()->file_number);
+        $this->assertFalse($case->payments()->exists());
+        $this->assertFalse($case->paymentSubmission()->exists());
+        $this->put($assign, $payload)->assertSessionHasNoErrors();
+        $this->assertSame($staff->id, $case->fresh()->assigned_user_id);
     }
 
-    public function test_pending_rejected_and_all_rejected_service_decisions_keep_payment_rules_explicit(): void
+    public function test_staff_cannot_decide_or_confirm_payment(): void
     {
-        $admin = User::factory()->create();
-        [$pendingRequest, $pendingItems] = $this->requestWithServices();
-        $this->actingAs($admin)->patch(route('admin.requests.services.decision', [$pendingRequest, $pendingItems[0]]), ['decision' => 'approved'])->assertSessionHasNoErrors();
-        $this->actingAs($admin)->patch(route('admin.requests.billing.finalize', $pendingRequest), $this->billingPayload())->assertSessionHasErrors('pricing');
-        $this->assertDatabaseMissing('request_billings', ['request_id' => $pendingRequest->id]);
+        [$case, $items] = $this->requestWithServices();
+        $staff = User::factory()->create(['role' => 'staff']);
+        $this->approveAll(User::factory()->create(), $case, $items);
+        $case->update(['assigned_user_id' => $staff->id]);
+        $this->actingAs($staff)->patch(route('admin.requests.approve', $case), ['payment_required' => false])->assertForbidden();
+        $case->update(['status' => 'payment_pending', 'file_number' => 'SC/2026/F111111', 'payment_required' => true]);
+        $this->patch(route('admin.requests.payment-received', $case))->assertForbidden();
+        $this->assertNull($case->fresh()->payment_received_at);
+    }
 
-        [$mixedRequest, $mixedItems] = $this->requestWithServices();
-        $this->actingAs($admin)->patch(route('admin.requests.services.decision', [$mixedRequest, $mixedItems[0]]), ['decision' => 'approved'])->assertSessionHasNoErrors();
-        $this->actingAs($admin)->patch(route('admin.requests.services.decision', [$mixedRequest, $mixedItems[1]]), ['decision' => 'rejected'])->assertSessionHasNoErrors();
-        $this->actingAs($admin)->patch(route('admin.requests.billing.finalize', $mixedRequest), $this->billingPayload(['discount_type' => 'none', 'discount_value' => 0, 'discount_reason' => null, 'government_charges' => []]))->assertSessionHasNoErrors();
-        $this->assertSame(1000.0, (float) $mixedRequest->fresh()->billing->net_professional_fee);
-        $this->assertSame(1180.0, (float) $mixedRequest->fresh()->billing->grand_total);
-
-        [$rejectedRequest, $rejectedItems] = $this->requestWithServices();
-        foreach ($rejectedItems as $item) {
-            $this->actingAs($admin)->patch(route('admin.requests.services.decision', [$rejectedRequest, $item]), ['decision' => 'rejected'])->assertSessionHasNoErrors();
+    public function test_no_fee_or_charge_route_can_modify_a_legacy_case(): void
+    {
+        [$case, $items] = $this->requestWithServices();
+        $this->actingAs(User::factory()->create());
+        foreach (['fee', 'services/'.$items[0]->id.'/fee', 'billing/finalize', 'billing/unlock'] as $path) {
+            $this->patch('/admin/requests/'.$case->id.'/'.$path, $this->billingPayload())->assertNotFound();
         }
-        $this->actingAs($admin)->patch(route('admin.requests.billing.finalize', $rejectedRequest), $this->billingPayload())->assertSessionHasErrors('pricing');
-        $this->assertDatabaseMissing('request_billings', ['request_id' => $rejectedRequest->id]);
+        $this->assertSame('1000.00', $items[0]->fresh()->professional_fee);
+        $this->assertFalse($case->billing()->exists());
     }
 
     private function requestWithServices(): array
